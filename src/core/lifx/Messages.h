@@ -42,6 +42,7 @@ enum class MessageType : quint16 {
     LightGetPower = 116,
     LightSetPower = 117,
     LightStatePower = 118,
+    SetAccessPoint = 305,   // setup mode only: join a Wi-Fi network (not in the official docs)
     StateUnhandled = 223,
 };
 
@@ -104,6 +105,16 @@ struct WaveformRequest
     Waveform waveform = Waveform::Pulse;
 };
 
+// Wi-Fi security for SetAccessPoint, as numbered by the LIFX firmware (community-documented).
+enum class WifiSecurity : quint8 { Open = 1, WepPsk = 2, WpaTkipPsk = 3, WpaAesPsk = 4, Wpa2AesPsk = 5, Wpa2TkipPsk = 6, Wpa2MixedPsk = 7 };
+
+struct AccessPoint
+{
+    QString ssid;            // up to 32 bytes UTF-8
+    QString password;        // up to 64 bytes UTF-8
+    WifiSecurity security = WifiSecurity::Wpa2AesPsk;
+};
+
 struct Version
 {
     quint32 vendor = 0;
@@ -131,6 +142,7 @@ QByteArray encodeVersion(const Version &v);
 QByteArray encodePowerLevel(bool on);                      // StatePower / LightStatePower
 QByteArray encodeInfo(const Info &i);
 QByteArray encodeSetWaveform(const WaveformRequest &w);
+QByteArray encodeSetAccessPoint(const AccessPoint &ap);   // empty if the SSID or password is too long
 
 // Payload decoders. nullopt when the payload is too short.
 std::optional<LightState> decodeLightState(const QByteArray &payload);
@@ -142,6 +154,7 @@ std::optional<int> decodeWifiRssi(const QByteArray &payload);   // dBm
 std::optional<Version> decodeVersion(const QByteArray &payload);
 std::optional<Info> decodeInfo(const QByteArray &payload);
 std::optional<WaveformRequest> decodeSetWaveform(const QByteArray &payload);
+std::optional<AccessPoint> decodeSetAccessPoint(const QByteArray &payload);
 std::optional<bool> decodePowerLevel(const QByteArray &payload);
 std::optional<Hsbk> decodeSetColor(const QByteArray &payload);
 std::optional<bool> decodeLightSetPower(const QByteArray &payload);

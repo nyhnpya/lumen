@@ -29,6 +29,10 @@ public:
         WifiScanIntervalMs,
         GatewayRefreshMs,
         GatewayTimeoutMs,
+        // Setting lights up
+        SetupFindTimeoutMs,
+        SetupReturnTimeoutMs,
+        SetupJoinTimeoutMs,
         // Delivery
         ReliableDeadlineMs,
         ReplyTimeoutMs,

@@ -7,6 +7,7 @@
 #include "integrations/AttGateway.h"
 #include "lifx/PacketLog.h"
 #include "SetupCodes.h"
+#include "SetupSession.h"
 #include "WifiScanner.h"
 
 #include <QCommandLineParser>
@@ -60,6 +61,7 @@ int main(int argc, char *argv[])
     lumen::lifx::PacketLog packetLog(&client, &config);
     lumen::WifiScanner wifi(&manager, &config);
     lumen::AttGateway gateway(&config, true);
+    lumen::SetupSession setup(&manager, &discovery, &client, &config);
     lumen::SetupCodes setupCodes(lumen::SecretStore::system(QStringLiteral("com.federateddesigns.lumen.setup-codes")), true);
     QObject::connect(&manager, &lumen::DeviceManager::deviceAdded, &setupCodes,
                      [&](lumen::Device *d) { setupCodes.adopt(d->serialString()); });
@@ -84,6 +86,7 @@ int main(int argc, char *argv[])
         backends->setProperty("wifi", QVariant::fromValue(&wifi));
         backends->setProperty("gateway", QVariant::fromValue(&gateway));
         backends->setProperty("setupCodes", QVariant::fromValue(&setupCodes));
+        backends->setProperty("setup", QVariant::fromValue(&setup));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

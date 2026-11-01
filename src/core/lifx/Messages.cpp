@@ -55,7 +55,7 @@ QString messageName(quint16 type)
         { 49, "SetLocation" }, { 50, "StateLocation" }, { 51, "GetGroup" }, { 52, "SetGroup" },
         { 53, "StateGroup" }, { 58, "EchoRequest" }, { 59, "EchoResponse" }, { 101, "LightGet" },
         { 102, "LightSetColor" }, { 103, "LightSetWaveform" }, { 107, "LightState" },
-        { 116, "LightGetPower" }, { 117, "LightSetPower" }, { 118, "LightStatePower" },
+        { 116, "LightGetPower" }, { 117, "LightSetPower" }, { 118, "LightStatePower" }, { 305, "SetAccessPoint" },
         { 223, "StateUnhandled" },
     };
     return QStringLiteral("%1 (%2)").arg(names.value(type, QStringLiteral("Unknown")), QString::number(type));
@@ -149,6 +149,29 @@ QByteArray encodeSetWaveform(const WaveformRequest &w)
     qToLittleEndian<qint16>(w.skewRatio, bytes(out) + 18);
     bytes(out)[20] = static_cast<uchar>(w.waveform);
     return out;
+}
+
+// interface (2 = station), SSID[32], password[64], security: 98 bytes.
+QByteArray encodeSetAccessPoint(const AccessPoint &ap)
+{
+    const QByteArray ssid = ap.ssid.toUtf8(), password = ap.password.toUtf8();
+    if (ssid.isEmpty() || ssid.size() > 32 || password.size() > 64)
+        return {};
+    QByteArray out(98, '\0');
+    bytes(out)[0] = 2;
+    std::memcpy(out.data() + 1, ssid.constData(), ssid.size());
+    std::memcpy(out.data() + 33, password.constData(), password.size());
+    bytes(out)[97] = static_cast<uchar>(ap.security);
+    return out;
+}
+
+std::optional<AccessPoint> decodeSetAccessPoint(const QByteArray &payload)
+{
+    if (payload.size() < 98)
+        return std::nullopt;
+    const char *p = payload.constData();
+    return AccessPoint{ QString::fromUtf8(p + 1, qstrnlen(p + 1, 32)), QString::fromUtf8(p + 33, qstrnlen(p + 33, 64)),
+                        static_cast<WifiSecurity>(bytes(payload)[97]) };
 }
 
 QByteArray encodeHostFirmware(const HostFirmware &f)

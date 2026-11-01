@@ -11,7 +11,8 @@ Panel {
     property bool compact: false
     readonly property var found: App.wifi.setupNetworks
 
-    visible: !compact || found.length > 0
+    visible: !compact || found.length > 0 || App.setup.state !== "idle"
+    property string confirming: ""   // setup network awaiting "Connect" confirmation
 
     ColumnLayout {
         width: parent.width
@@ -61,9 +62,12 @@ Panel {
             font.pixelSize: Theme.sizeSmall
         }
 
+        SetupWizard { Layout.fillWidth: true }
+
         Repeater {
-            model: panel.found
+            model: App.setup.state === "idle" ? panel.found : []
             delegate: ColumnLayout {
+                id: entry
                 required property var modelData
                 Layout.fillWidth: true
                 spacing: 4
@@ -100,6 +104,34 @@ Panel {
                     }
                 }
                 SignalBars { rssi: modelData.rssi }
+                LumenButton {
+                    visible: App.wifi.supported && panel.confirming === ""
+                    text: "Connect"
+                    onClicked: panel.confirming = entry.modelData.ssid
+                }
+            }
+            // Joining the light's network takes this computer off yours for a while; say so first.
+            Flow {
+                Layout.fillWidth: true
+                Layout.leftMargin: 34
+                visible: panel.confirming === entry.modelData.ssid
+                spacing: 8
+                Text {
+                    width: Math.min(parent.width, 640)
+                    wrapMode: Text.Wrap
+                    text: "This computer will leave “" + (App.setup.currentNetwork() || "your Wi-Fi")
+                          + "” and join the light's network. Until it's back, Lumen's other lights stop responding "
+                          + "and internet apps pause."
+                    color: Theme.warn
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                }
+                LumenButton {
+                    kind: "primary"
+                    text: "Connect"
+                    onClicked: { App.setup.connectTo(entry.modelData.ssid); panel.confirming = "" }
+                }
+                LumenButton { kind: "ghost"; text: "Cancel"; onClicked: panel.confirming = "" }
             }
             SetupCodeRow {
                 Layout.fillWidth: true
@@ -110,10 +142,10 @@ Panel {
         }
 
         Text {
-            visible: panel.found.length > 0
+            visible: panel.found.length > 0 && App.setup.state === "idle"
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "Setting lights up from Lumen is coming soon. For now, use the LIFX app to add them to your Wi-Fi."
+            text: "Connect to a light to blink it, switch it, and put it on your Wi-Fi. No HomeKit code needed."
             color: Theme.faint
             font.family: Theme.fontBody
             font.pixelSize: Theme.sizeSmall

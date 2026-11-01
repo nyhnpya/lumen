@@ -1,6 +1,8 @@
 #include "RoomListModel.h"
 #include "DeviceManager.h"
 
+#include <QVariantMap>
+
 #include <algorithm>
 
 namespace lumen {
@@ -146,6 +148,16 @@ int RoomListModel::litRoomCount() const
 QStringList RoomListModel::litColors() const
 {
     return colorsBrightestFirst(m_devices);
+}
+
+QVariantList RoomListModel::choices() const
+{
+    QVariantList out;
+    for (const Room *r : m_rooms) {
+        if (r->assigned())
+            out << QVariantMap{ { QStringLiteral("groupId"), r->groupId() }, { QStringLiteral("name"), r->name() } };
+    }
+    return out;
 }
 
 void RoomListModel::track(Device *device)

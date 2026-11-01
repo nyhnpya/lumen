@@ -82,6 +82,8 @@ public:
     int offlineCount() const;
     int litRoomCount() const;
     QStringList litColors() const;
+    // Named rooms as { groupId, name }, for pickers.
+    Q_INVOKABLE QVariantList choices() const;
 
 signals:
     void countChanged();

@@ -2,16 +2,18 @@
 # platform, and a "not supported yet" fallback.
 qt_add_library(lumen_platform STATIC
     WifiScanner.h WifiScanner.cpp
+    WifiLink.h
+    SetupSession.h SetupSession.cpp
     SecretStore.h
     SetupCodes.h SetupCodes.cpp
 )
 
 if(APPLE AND NOT IOS)
     enable_language(OBJCXX)
-    target_sources(lumen_platform PRIVATE WifiScanner_mac.mm SecretStore_mac.cpp)
+    target_sources(lumen_platform PRIVATE WifiScanner_mac.mm WifiLink_mac.mm SecretStore_mac.cpp)
     target_link_libraries(lumen_platform PRIVATE "-framework CoreWLAN" "-framework Foundation" "-framework Security")
 else()
-    target_sources(lumen_platform PRIVATE WifiScanner_none.cpp SecretStore_none.cpp)
+    target_sources(lumen_platform PRIVATE WifiScanner_none.cpp WifiLink_none.cpp SecretStore_none.cpp)
 endif()
 
 target_include_directories(lumen_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

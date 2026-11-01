@@ -44,6 +44,25 @@ private slots:
         QVERIFY(!decodeInfo(QByteArray(23, '\0')));
     }
 
+    void setAccessPointPayload()
+    {
+        const QByteArray bytes = encodeSetAccessPoint({ QStringLiteral("LivingRoom"), QStringLiteral("hunter22"), WifiSecurity::Wpa2AesPsk });
+        QCOMPARE(bytes.size(), 98);   // interface, SSID[32], password[64], security
+        QCOMPARE(int(uchar(bytes[0])), 2);
+        QCOMPARE(bytes.mid(1, 10), QByteArray("LivingRoom"));
+        QCOMPARE(int(bytes[11]), 0);
+        QCOMPARE(bytes.mid(33, 8), QByteArray("hunter22"));
+        QCOMPARE(int(uchar(bytes[97])), 5);
+        const auto back = decodeSetAccessPoint(bytes);
+        QVERIFY(back);
+        QCOMPARE(back->ssid, QStringLiteral("LivingRoom"));
+        QCOMPARE(back->password, QStringLiteral("hunter22"));
+
+        QVERIFY(encodeSetAccessPoint({ QString(33, QLatin1Char('x')), {}, WifiSecurity::Open }).isEmpty());
+        QVERIFY(encodeSetAccessPoint({ {}, {}, WifiSecurity::Open }).isEmpty());
+        QCOMPARE(messageName(305), QStringLiteral("SetAccessPoint (305)"));
+    }
+
     void roundTripAddressedRequest()
     {
         Header h;

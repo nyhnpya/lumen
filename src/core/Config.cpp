@@ -35,6 +35,13 @@ constexpr std::array<Config::Field, Config::KeyCount> kFields{ {
     { "gatewayTimeoutMs", "Finding lights", "Gateway read timeout", "ms", 2'000, 120'000, 1'000, 30'000,
       "How long to wait for the gateway's device list. AT&T gateways can take over 10 seconds to produce it." },
 
+    { "setupFindTimeoutMs", "Setting lights up", "Find the light on its setup network", "ms", 5'000, 120'000, 1'000, 20'000,
+      "After joining a light's setup network, how long to look for the light before giving up and going back." },
+    { "setupReturnTimeoutMs", "Setting lights up", "Rejoin your Wi-Fi", "ms", 5'000, 180'000, 1'000, 45'000,
+      "How long to wait for this computer to get back on your Wi-Fi after leaving a light's setup network." },
+    { "setupJoinTimeoutMs", "Setting lights up", "Wait for the light on your Wi-Fi", "ms", 15'000, 600'000, 5'000, 120'000,
+      "After sending a light your Wi-Fi details, how long to wait for it to show up on your network." },
+
     { "reliableDeadlineMs", "Delivery", "Reliable deadline", "ms", 1'000, 60'000, 500, 10'000,
       "How long a change keeps being re-sent until the light reports it. After this the light shows a failure." },
     { "replyTimeoutMs", "Delivery", "Reply timeout", "ms", 50, 5'000, 50, 250,

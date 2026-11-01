@@ -12,6 +12,7 @@ QtObject {
     property var wifi        // WifiScanner: setup networks of lights not yet on Wi-Fi
     property var gateway     // AttGateway: which network each light reaches the gateway through
     property var setupCodes  // SetupCodes: HomeKit/Matter codes, kept in the Keychain
+    property var setup       // SetupSession: working with a light through its setup network
 
     // How a device is connected, from the gateway; "" when unknown.
     function network(d) { return gateway ? (gateway.revision, gateway.describe(d.address, d.serial)) : "" }

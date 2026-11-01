@@ -1,0 +1,198 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import LumenApp
+
+// The light Lumen is working with through its setup network: progress, blink and switch it once
+// found, then the Wi-Fi it should join, and a step log.
+ColumnLayout {
+    id: wizard
+
+    readonly property var s: App.setup
+    readonly property var light: s.device
+    readonly property var securities: [
+        { name: "WPA2 Personal", value: 5 },
+        { name: "WPA2/WPA mixed", value: 7 },
+        { name: "WPA Personal", value: 4 },
+    ]
+
+    visible: s.state !== "idle"
+    spacing: 14
+
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
+        BusyIndicator {
+            visible: wizard.s.busy
+            running: visible
+            implicitWidth: 22
+            implicitHeight: 22
+        }
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: wizard.s.message
+            color: wizard.s.state === "failed" ? Theme.crit : wizard.s.state === "done" ? Theme.ok : Theme.text
+            font.family: Theme.fontBody
+            font.pixelSize: Theme.sizeBody
+            font.weight: Font.DemiBold
+        }
+    }
+
+    // Found: identify it, then choose its Wi-Fi.
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: wizard.s.state === "connected" && !!wizard.light
+        spacing: 14
+
+        RowLayout {
+            spacing: 10
+            Orb {
+                implicitWidth: 30
+                implicitHeight: 30
+                color: wizard.light ? wizard.light.color : Theme.unlit
+                lit: !!wizard.light && wizard.light.powered
+                brightness: wizard.light ? wizard.light.brightness : 0
+            }
+            Text {
+                text: wizard.light ? (wizard.light.productName || "LIFX light") + " · " + wizard.light.serial : ""
+                color: Theme.text
+                font.family: Theme.fontBody
+                font.pixelSize: Theme.sizeSmall
+            }
+            Item { Layout.fillWidth: true }
+            LumenButton { text: "Blink"; onClicked: App.manager.identify(wizard.light.serial) }
+            GlowSwitch {
+                checked: wizard.light ? wizard.light.targetPowered : false
+                pending: wizard.light ? wizard.light.powerPending : false
+                onClicked: App.manager.setPower(wizard.light.serial, !wizard.light.targetPowered)
+                Accessible.name: "Power"
+            }
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: 2
+            columnSpacing: 12
+            rowSpacing: 10
+
+            FieldLabel { text: "Wi-Fi network" }
+            LumenField {
+                id: network
+                Layout.fillWidth: true
+                text: wizard.s.homeNetwork
+                placeholderText: "Network name"
+            }
+            FieldLabel { text: "Password" }
+            RowLayout {
+                Layout.fillWidth: true
+                LumenField {
+                    id: password
+                    Layout.fillWidth: true
+                    echoMode: showPassword.checked ? TextInput.Normal : TextInput.Password
+                    placeholderText: "Leave empty for an open network"
+                }
+                Chip { id: showPassword; text: "Show"; checkable: true; selected: checked }
+            }
+            FieldLabel { text: "Security" }
+            LumenCombo {
+                id: security
+                Layout.fillWidth: true
+                enabled: password.text.length > 0
+                model: wizard.securities
+                textRole: "name"
+                valueRole: "value"
+            }
+            FieldLabel { text: "Name" }
+            LumenField {
+                id: label
+                Layout.fillWidth: true
+                maximumLength: 32
+                placeholderText: "Optional, e.g. Office Lamp"
+            }
+            FieldLabel { text: "Room" }
+            LumenCombo {
+                id: room
+                Layout.fillWidth: true
+                model: [{ groupId: "", name: "No room" }].concat(App.rooms.choices())
+                textRole: "name"
+                valueRole: "groupId"
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: "Lumen sends these details to the light, then puts this computer back on “"
+                  + (wizard.s.homeNetwork || "your Wi-Fi") + "” and waits for the light to appear there."
+                  + " The password is used once and not stored."
+            color: Theme.faint
+            font.family: Theme.fontBody
+            font.pixelSize: Theme.sizeSmall
+        }
+
+        RowLayout {
+            spacing: 8
+            LumenButton {
+                kind: "primary"
+                text: "Set up on Wi-Fi"
+                enabled: network.text.trim().length > 0
+                onClicked: {
+                    const chosen = room.currentIndex > 0 ? room.model[room.currentIndex] : null
+                    wizard.s.sendWifi(network.text.trim(), password.text, password.text ? security.currentValue : 1,
+                                      label.text, chosen ? chosen.groupId : "", chosen ? chosen.name : "")
+                    password.text = ""
+                }
+            }
+            LumenButton { kind: "ghost"; text: "Leave without setting up"; onClicked: wizard.s.leave() }
+        }
+    }
+
+    RowLayout {
+        visible: wizard.s.state === "done" || wizard.s.state === "failed"
+        spacing: 8
+        LumenButton { text: "OK"; onClicked: wizard.s.reset() }
+        LumenButton {
+            visible: wizard.s.state === "failed" && App.setup.currentNetwork() !== wizard.s.homeNetwork
+                     && wizard.s.homeNetwork !== ""
+            kind: "ghost"
+            text: "Rejoin “" + wizard.s.homeNetwork + "”"
+            onClicked: wizard.s.leave()
+        }
+    }
+
+    // What happened, step by step.
+    Rectangle {
+        Layout.fillWidth: true
+        Layout.preferredHeight: Math.min(steps.contentHeight + 20, 160)
+        visible: wizard.s.log.length > 0
+        radius: Theme.radiusMd
+        color: "#07080c"
+        border.color: Theme.line
+        ListView {
+            id: steps
+            anchors.fill: parent
+            anchors.margins: 10
+            clip: true
+            model: wizard.s.log
+            onCountChanged: Qt.callLater(positionViewAtEnd)
+            delegate: Text {
+                required property string modelData
+                width: ListView.view.width
+                wrapMode: Text.Wrap
+                text: modelData
+                color: Theme.muted
+                font.family: Theme.fontMono
+                font.pixelSize: 11
+                lineHeight: 1.4
+            }
+        }
+    }
+
+    component FieldLabel: Text {
+        Layout.preferredWidth: 110
+        color: Theme.muted
+        font.family: Theme.fontBody
+        font.pixelSize: Theme.sizeSmall
+    }
+}
