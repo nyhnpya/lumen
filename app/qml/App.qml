@@ -8,6 +8,8 @@ QtObject {
     property var devices     // DeviceListModel
     property var rooms       // RoomListModel
     property var packetLog   // PacketLog: every message sent and received, for the Workbench
+    property var discovery   // Discovery: broadcast scans and subnet sweeps
+    property var wifi        // WifiScanner: setup networks of lights not yet on Wi-Fi
 
     // One-line state for a device, as shown under its name.
     function describe(d) {

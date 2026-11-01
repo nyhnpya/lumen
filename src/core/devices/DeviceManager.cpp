@@ -117,8 +117,10 @@ void DeviceManager::applyState(Device *d, const Packet &packet)
             d->m_label = *label;
         break;
     case MessageType::StateGroup:
-        if (const auto m = decodeMembership(p))
+        if (const auto m = decodeMembership(p)) {
             d->m_group = *m;
+            d->m_groupKnown = true;
+        }
         break;
     case MessageType::StateLocation:
         if (const auto m = decodeMembership(p))
@@ -259,6 +261,8 @@ void DeviceManager::applyConfig()
 {
     m_client->setMinInterval(m_config->value(Config::MinMessageGapMs));
     m_discovery->setInterval(m_config->value(Config::DiscoveryIntervalMs));
+    m_discovery->setSweepRate(m_config->value(Config::SweepHostsPerSecond));
+    m_discovery->setSweepMaxHosts(m_config->value(Config::SweepMaxHosts));
 }
 
 void DeviceManager::markMissed(Device *d)
@@ -347,7 +351,7 @@ QList<Device *> DeviceManager::groupMembers(const QString &groupId) const
 {
     QList<Device *> members;
     for (Device *d : m_ordered) {
-        if (d->m_online && d->groupId() == groupId)
+        if (d->m_online && d->roomKey() == groupId)
             members << d;
     }
     return members;

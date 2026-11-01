@@ -1,4 +1,5 @@
 #include "FakeBulb.h"
+#include "WifiScanner.h"
 #include "devices/DeviceListModel.h"
 #include "devices/DeviceManager.h"
 #include "devices/RoomListModel.h"
@@ -299,6 +300,25 @@ private slots:
         QVERIFY(std::abs(offOne->brightness() - 0.9) > 0.01);
     }
 
+    void devicesWithoutARoomAreListed()
+    {
+        Rig rig(3);
+        rig.bulbs[2]->state().group = {};   // new or reset: no group at all
+        RoomListModel rooms(&rig.manager);
+        rig.discovery.start();
+        QTRY_COMPARE(rooms.count(), 3);
+        Room *none = rooms.room(2);   // after Kitchen and Office
+        QCOMPARE(none->groupId(), Device::kNoRoom);
+        QVERIFY(!none->assigned());
+        QCOMPARE(none->name(), QStringLiteral("Not in a room"));
+        QCOMPARE(none->count(), 1);
+
+        // Room controls reach it like any other room.
+        rig.manager.setGroupPower(Device::kNoRoom, false);
+        QTRY_VERIFY(!rig.bulbs[2]->state().powered);
+        QVERIFY(rig.bulbs[0]->state().powered);
+    }
+
     void regroupingMovesDeviceToAnotherRoom()
     {
         Rig rig(2);
@@ -449,6 +469,60 @@ private slots:
 
         rig.bulbs.first()->setOffline(false);
         QTRY_VERIFY_WITH_TIMEOUT(d->online(), 8000);
+    }
+
+    void sweepRanges()
+    {
+        QCOMPARE(Discovery::hostsIn(QStringLiteral("192.168.1.0/24"), 1024).size(), 254);
+        QCOMPARE(Discovery::hostsIn(QStringLiteral("192.168.1.77/24"), 1024).first(), QHostAddress("192.168.1.1"));
+        QCOMPARE(Discovery::hostsIn(QStringLiteral("192.168.1.0/24"), 1024).last(), QHostAddress("192.168.1.254"));
+        QCOMPARE(Discovery::hostsIn(QStringLiteral("10.0.0.5"), 1024), QList<QHostAddress>{ QHostAddress("10.0.0.5") });
+        QCOMPARE(Discovery::hostsIn(QStringLiteral("10.0.0.4/31"), 1024).size(), 2);
+        QVERIFY(Discovery::hostsIn(QStringLiteral("10.0.0.0/16"), 1024).isEmpty());   // too many
+        QVERIFY(Discovery::hostsIn(QStringLiteral("not a range"), 1024).isEmpty());
+        QVERIFY(Discovery::hostsIn(QStringLiteral("fe80::1/64"), 1024).isEmpty());     // IPv4 only
+    }
+
+    void sweepFindsWhatBroadcastsMiss()
+    {
+        // A bulb on the standard port that discovery has no scan target for and can't broadcast to.
+        LanClient client;
+        QVERIFY(client.bind());
+        Discovery discovery(&client);
+        discovery.setBroadcastEnabled(false);
+        DeviceManager manager(&client, &discovery);
+        sim::FakeBulb bulb(Serial{ 0xd0, 0x73, 0xd5, 0, 0, 0x42 });
+        if (!bulb.bind(QHostAddress::LocalHost, kDefaultPort))
+            QSKIP("Port 56700 is in use on this machine");
+
+        discovery.start();
+        QTest::qWait(300);
+        QCOMPARE(manager.count(), 0);
+
+        QSignalSpy finished(&discovery, &Discovery::sweepChanged);
+        QVERIFY(discovery.sweep(QStringLiteral("127.0.0.1/32")));
+        QTRY_COMPARE(manager.count(), 1);
+        QVERIFY(!discovery.sweeping());
+        QCOMPARE(discovery.sweepTotal(), 1);
+
+        QVERIFY(!discovery.sweep(QStringLiteral("10.0.0.0/8")));
+        QVERIFY(discovery.sweepError().contains(QStringLiteral("10.0.0.0/8")));
+    }
+
+    void recognisesSetupNetworks()
+    {
+        const auto a = WifiScanner::parseSetupNetwork(QStringLiteral("LIFX Color A19 3A1F2B"));
+        QVERIFY(a);
+        QCOMPARE(a->product, QStringLiteral("LIFX Color A19"));
+        QCOMPARE(a->macSuffix, QStringLiteral("3a1f2b"));
+        const auto b = WifiScanner::parseSetupNetwork(QStringLiteral("LIFX_Mini_W_a0fd51"));
+        QVERIFY(b);
+        QCOMPARE(b->product, QStringLiteral("LIFX Mini W"));
+        QCOMPARE(b->macSuffix, QStringLiteral("a0fd51"));
+        QVERIFY(WifiScanner::parseSetupNetwork(QStringLiteral("LIFX 3A1F2B")));
+        QVERIFY(!WifiScanner::parseSetupNetwork(QStringLiteral("Home WiFi")));
+        QVERIFY(!WifiScanner::parseSetupNetwork(QStringLiteral("LIFX Guest")));   // no MAC suffix
+        QVERIFY(!WifiScanner::parseSetupNetwork(QStringLiteral("MyLIFX 3A1F2B")));
     }
 
     void parsesScanTargets()

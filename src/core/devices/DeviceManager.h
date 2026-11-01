@@ -54,7 +54,8 @@ public:
     Q_INVOKABLE void setWhite(const QString &serial, int kelvin, bool preview = false);
     Q_INVOKABLE void setHueSaturation(const QString &serial, double hue, double saturation, bool preview = false);
 
-    // Every online device in a group (room), or in the home.
+    // Every online device in a group (room), or in the home. Device::kNoRoom selects the devices
+    // that aren't in any room.
     Q_INVOKABLE void setGroupPower(const QString &groupId, bool on);
     Q_INVOKABLE void setAllPower(bool on);
     // Dims the lights that are on; if none are, turns the whole room on at this brightness.

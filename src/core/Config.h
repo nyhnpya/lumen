@@ -23,6 +23,10 @@ public:
         WifiPollIntervalMs,
         OfflineAfterMisses,
         DiscoveryIntervalMs,
+        // Finding lights
+        SweepHostsPerSecond,
+        SweepMaxHosts,
+        WifiScanIntervalMs,
         // Delivery
         ReliableDeadlineMs,
         ReplyTimeoutMs,

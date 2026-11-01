@@ -13,6 +13,8 @@ Discovery::Discovery(LanClient *client, QObject *parent)
     m_timer.setInterval(30'000);
     connect(&m_timer, &QTimer::timeout, this, &Discovery::scanNow);
     connect(m_client, &LanClient::packetReceived, this, &Discovery::onPacket);
+    m_sweepTimer.setInterval(20);
+    connect(&m_sweepTimer, &QTimer::timeout, this, &Discovery::sweepTick);
 }
 
 void Discovery::start()
@@ -32,6 +34,98 @@ void Discovery::scanNow()
     }
     for (const Endpoint &target : m_targets)
         m_client->broadcast(target, +MessageType::GetService);
+}
+
+QList<QHostAddress> Discovery::hostsIn(const QString &range, int maxHosts)
+{
+    const QPair<QHostAddress, int> subnet = range.contains(QLatin1Char('/'))
+        ? QHostAddress::parseSubnet(range.trimmed()) : qMakePair(QHostAddress(range.trimmed()), 32);
+    bool ok = false;
+    const quint32 base = subnet.first.toIPv4Address(&ok);
+    if (!ok || subnet.second < 0 || subnet.second > 32)
+        return {};
+
+    const int prefix = subnet.second;
+    const quint64 size = quint64(1) << (32 - prefix);
+    const quint32 network = prefix == 0 ? 0 : base & (~quint32(0) << (32 - prefix));
+    // Skip the network and broadcast addresses, except for /31 and /32 where every address is a host.
+    const quint64 first = prefix < 31 ? 1 : 0, last = prefix < 31 ? size - 2 : size - 1;
+    if (last - first + 1 > quint64(maxHosts))
+        return {};
+
+    QList<QHostAddress> hosts;
+    for (quint64 i = first; i <= last; ++i)
+        hosts << QHostAddress(quint32(network + i));
+    return hosts;
+}
+
+// This machine's IPv4 subnets. One wider than the sweep allows is narrowed to the /24 around us.
+QString Discovery::localSubnets() const
+{
+    QStringList subnets;
+    for (const QNetworkInterface &iface : QNetworkInterface::allInterfaces()) {
+        const auto flags = iface.flags();
+        if (!(flags & QNetworkInterface::IsUp) || !(flags & QNetworkInterface::IsRunning) || (flags & QNetworkInterface::IsLoopBack))
+            continue;
+        for (const QNetworkAddressEntry &entry : iface.addressEntries()) {
+            if (entry.ip().protocol() != QAbstractSocket::IPv4Protocol || entry.ip().isLinkLocal())
+                continue;
+            int prefix = entry.prefixLength();
+            if (prefix < 32 && (quint64(1) << (32 - prefix)) - 2 > quint64(m_sweepMaxHosts))
+                prefix = 24;
+            const quint32 network = entry.ip().toIPv4Address() & (~quint32(0) << (32 - prefix));
+            const QString cidr = QHostAddress(network).toString() + QLatin1Char('/') + QString::number(prefix);
+            if (!subnets.contains(cidr))
+                subnets << cidr;
+        }
+    }
+    return subnets.join(QStringLiteral(", "));
+}
+
+bool Discovery::sweep(const QString &range)
+{
+    const QStringList ranges = (range.trimmed().isEmpty() ? localSubnets() : range)
+                                   .split(QLatin1Char(','), Qt::SkipEmptyParts);
+    QList<QHostAddress> hosts;
+    for (const QString &r : ranges) {
+        const QList<QHostAddress> part = hostsIn(r, m_sweepMaxHosts - int(hosts.size()));
+        if (part.isEmpty()) {
+            m_sweepError = tr("“%1” isn't an IPv4 address or CIDR range of at most %2 hosts.")
+                               .arg(r.trimmed()).arg(m_sweepMaxHosts);
+            emit sweepChanged();
+            return false;
+        }
+        hosts += part;
+    }
+    if (hosts.isEmpty()) {
+        m_sweepError = tr("No network to sweep.");
+        emit sweepChanged();
+        return false;
+    }
+    m_sweepError.clear();
+    m_sweepHosts = hosts;
+    m_sweepNext = 0;
+    m_sweepTimer.start();
+    emit sweepChanged();
+    return true;
+}
+
+void Discovery::stopSweep()
+{
+    m_sweepTimer.stop();
+    m_sweepNext = m_sweepHosts.size();
+    emit sweepChanged();
+}
+
+void Discovery::sweepTick()
+{
+    // Spread the configured rate over the 20 ms ticks, at least one host per tick.
+    const int perTick = qMax(1, m_sweepRate * m_sweepTimer.interval() / 1000);
+    for (int i = 0; i < perTick && m_sweepNext < m_sweepHosts.size(); ++i)
+        m_client->broadcast({ m_sweepHosts.at(m_sweepNext++), kDefaultPort }, +MessageType::GetService);
+    if (m_sweepNext >= m_sweepHosts.size())
+        m_sweepTimer.stop();
+    emit sweepChanged();
 }
 
 QList<QHostAddress> Discovery::broadcastAddresses()

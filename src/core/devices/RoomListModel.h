@@ -14,6 +14,7 @@ class Room : public QObject
     Q_OBJECT
     Q_PROPERTY(QString groupId READ groupId CONSTANT)
     Q_PROPERTY(QString name READ name NOTIFY changed)
+    Q_PROPERTY(bool assigned READ assigned CONSTANT)   // false for the devices that aren't in any room
     Q_PROPERTY(QList<QObject *> devices READ deviceObjects NOTIFY membersChanged)   // sorted by label
     Q_PROPERTY(int count READ count NOTIFY changed)
     Q_PROPERTY(int onCount READ onCount NOTIFY changed)            // online and reported on
@@ -28,6 +29,7 @@ public:
 
     QString groupId() const { return m_groupId; }
     QString name() const;
+    bool assigned() const { return m_groupId != Device::kNoRoom; }
     const QList<Device *> &devices() const { return m_devices; }
     QList<QObject *> deviceObjects() const { return { m_devices.begin(), m_devices.end() }; }
     int count() const { return m_devices.size(); }
@@ -51,7 +53,8 @@ private:
 };
 
 // Rooms (LIFX groups) sorted by name, plus whole-home totals. Devices appear once their group is
-// known, and move between rooms when they are regrouped.
+// known, and move between rooms when they are regrouped. Devices with no group share a "Not in a
+// room" entry, sorted last.
 class RoomListModel : public QAbstractListModel
 {
     Q_OBJECT

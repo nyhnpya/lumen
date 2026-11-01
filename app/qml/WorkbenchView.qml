@@ -63,10 +63,78 @@ Flickable {
             }
             LumenButton {
                 Layout.alignment: Qt.AlignBottom
+                text: "Sweep subnet"
+                onClicked: { sweepRow.visible = !sweepRow.visible; if (sweepRow.visible) range.forceActiveFocus() }
+            }
+            LumenButton {
+                Layout.alignment: Qt.AlignBottom
                 text: "Rescan network"
                 onClicked: App.manager.rescan()
             }
         }
+
+        // Sweep: GetService to every address, for lights broadcasts don't reach.
+        Panel {
+            id: sweepRow
+            visible: false
+            Layout.fillWidth: true
+            property int countAtStart: 0
+
+            ColumnLayout {
+                width: parent.width
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: "Asks every address in a range directly, for lights that don't answer broadcasts: another subnet "
+                          + "or VLAN, or a router that filters broadcast. It can't reach lights on Wi-Fi with client isolation."
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    LumenField {
+                        id: range
+                        Layout.fillWidth: true
+                        placeholderText: App.discovery.localSubnets() || "192.168.1.0/24"
+                        enabled: !App.discovery.sweeping
+                        onAccepted: start.clicked()
+                        Accessible.name: "Range to sweep"
+                    }
+                    LumenButton {
+                        id: start
+                        kind: App.discovery.sweeping ? "normal" : "primary"
+                        text: App.discovery.sweeping ? "Stop" : "Sweep"
+                        onClicked: {
+                            if (App.discovery.sweeping) {
+                                App.discovery.stopSweep()
+                            } else {
+                                sweepRow.countAtStart = App.devices.count
+                                App.discovery.sweep(range.text)
+                            }
+                        }
+                    }
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    visible: text.length > 0
+                    text: App.discovery.sweepError
+                          || (App.discovery.sweepTotal === 0 ? ""
+                              : (App.discovery.sweeping ? "Asked " : "Done: asked ") + App.discovery.sweepDone + " of "
+                                + App.discovery.sweepTotal + " addresses · "
+                                + (App.devices.count - sweepRow.countAtStart) + " new light"
+                                + (App.devices.count - sweepRow.countAtStart === 1 ? "" : "s") + " found")
+                    color: App.discovery.sweepError ? Theme.crit : Theme.muted
+                    font.family: Theme.fontMono
+                    font.pixelSize: Theme.sizeMeta
+                }
+            }
+        }
+
+        SetupNetworks { Layout.fillWidth: true }
 
         // Table on the left, inspector and log on the right; stacked below 960 px.
         GridLayout {

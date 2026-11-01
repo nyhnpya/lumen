@@ -60,7 +60,8 @@ public:
 
     void send(Request request);
 
-    // Untargeted message to every device behind `endpoint` (normally a broadcast address).
+    // Untargeted message to every device behind `endpoint`: a broadcast address, or one host when
+    // sweeping. Paced per destination address.
     void broadcast(const Endpoint &endpoint, quint16 type, const QByteArray &payload = {});
 
     int pendingCount() const { return m_pending.size(); }

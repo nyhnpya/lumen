@@ -83,6 +83,11 @@ Flickable {
             }
         }
 
+        SetupNetworks {
+            compact: true
+            Layout.fillWidth: true
+        }
+
         OnNowStrip {
             Layout.fillWidth: true
             onJumpTo: room => view.scrollToRoom(room)

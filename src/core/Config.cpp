@@ -21,6 +21,16 @@ constexpr std::array<Config::Field, Config::KeyCount> kFields{ {
     { "discoveryIntervalMs", "Polling", "Look for new lights", "ms", 5'000, 600'000, 5'000, 30'000,
       "How often Lumen broadcasts to find lights it hasn't seen yet." },
 
+    { "sweepHostsPerSecond", "Finding lights", "Sweep speed", "hosts/s", 10, 1'000, 10, 100,
+      "How fast a subnet sweep sends GetService to each address. A sweep finds lights that broadcasts "
+      "don't reach, such as on another subnet." },
+    { "sweepMaxHosts", "Finding lights", "Largest sweep", "hosts", 16, 65'536, 16, 1'024,
+      "The most addresses one sweep will try. Your own subnet is narrowed to the /24 around this "
+      "computer when it is bigger than this." },
+    { "wifiScanIntervalMs", "Finding lights", "Scan Wi-Fi for new lights every", "ms", 0, 3'600'000, 30'000, 0,
+      "New and reset lights broadcast their own setup Wi-Fi network. 0 scans only when you ask; a scan can "
+      "briefly slow this computer's Wi-Fi." },
+
     { "reliableDeadlineMs", "Delivery", "Reliable deadline", "ms", 1'000, 60'000, 500, 10'000,
       "How long a change keeps being re-sent until the light reports it. After this the light shows a failure." },
     { "replyTimeoutMs", "Delivery", "Reply timeout", "ms", 50, 5'000, 50, 250,

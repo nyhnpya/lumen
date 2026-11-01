@@ -8,7 +8,14 @@
 namespace lumen::lifx {
 
 namespace {
-constexpr quint64 kBroadcastLane = ~quint64(0);
+// Untargeted messages are paced per destination address. Serial keys use 48 bits, so setting the
+// top bit keeps these lanes apart from per-device ones.
+quint64 addressLane(const Endpoint &e)
+{
+    bool ok = false;
+    const quint32 v4 = e.address.toIPv4Address(&ok);
+    return (quint64(1) << 63) | (quint64(ok ? v4 : qHash(e.address)) << 16) | e.port;
+}
 }
 
 LanClient::LanClient(QObject *parent)
@@ -86,7 +93,7 @@ void LanClient::broadcast(const Endpoint &endpoint, quint16 type, const QByteArr
     out.endpoint = endpoint;
     out.datagram = encode(header, payload);
     out.header = decode(out.datagram)->header;
-    enqueue(kBroadcastLane, std::move(out));
+    enqueue(addressLane(endpoint), std::move(out));
 }
 
 void LanClient::enqueue(quint64 laneKey, Outgoing out, bool front)

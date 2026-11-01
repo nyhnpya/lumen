@@ -27,6 +27,11 @@
     <!-- macOS 15+ asks the user before an app may talk to devices on the local network. -->
     <key>NSLocalNetworkUsageDescription</key>
     <string>Lumen talks directly to your LIFX lights on your home network to find, control and diagnose them.</string>
+    <!-- macOS only shows Wi-Fi network names to apps with Location permission. -->
+    <key>NSLocationUsageDescription</key>
+    <string>Lumen scans nearby Wi-Fi networks for new LIFX lights waiting to be set up. macOS treats Wi-Fi network names as location data. Lumen doesn't use or store your location.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Lumen scans nearby Wi-Fi networks for new LIFX lights waiting to be set up. Lumen doesn't use or store your location.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_hap._tcp</string>

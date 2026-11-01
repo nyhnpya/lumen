@@ -30,6 +30,8 @@ Room::Room(const QString &groupId, QObject *parent)
 
 QString Room::name() const
 {
+    if (!assigned())
+        return tr("Not in a room");
     return m_devices.isEmpty() ? QString() : m_devices.first()->group();
 }
 
@@ -157,7 +159,7 @@ void RoomListModel::track(Device *device)
 void RoomListModel::place(Device *device)
 {
     Room *old = m_roomOf.value(device);
-    const QString groupId = device->group().isEmpty() ? QString() : device->groupId();
+    const QString groupId = device->roomKey();
 
     if (old && old->groupId() == groupId) {
         if (old->sortDevices())
@@ -209,7 +211,10 @@ int RoomListModel::insertPosition(const Room *room) const
 {
     int pos = 0;
     for (const Room *r : m_rooms) {
-        if (r != room && compareNames(r->name(), room->name()) < 0)
+        if (r == room)
+            continue;
+        // Unassigned devices come after every named room.
+        if (r->assigned() != room->assigned() ? r->assigned() : compareNames(r->name(), room->name()) < 0)
             ++pos;
     }
     return pos;

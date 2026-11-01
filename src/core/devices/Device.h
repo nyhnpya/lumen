@@ -60,6 +60,9 @@ class Device : public QObject
     Q_PROPERTY(bool groupPending READ groupPending NOTIFY changed)
 
 public:
+    // roomKey() for a device that reports no group: new, reset, or never put in a room.
+    static inline const QString kNoRoom = QStringLiteral("none");
+
     // What a control request can change; each has its own keep-last delivery.
     enum class Attribute { Power, Color, Label, Group, Count };
 
@@ -99,6 +102,14 @@ public:
     QString newestFirmware() const { return m_newestFirmware; }
     QString group() const { return m_group.label; }
     QString groupId() const { return QString::fromLatin1(m_group.id.toHex()); }
+    // The room this device belongs in: its group id, kNoRoom if it has none, empty until known.
+    QString roomKey() const
+    {
+        if (!m_groupKnown)
+            return {};
+        const bool none = m_group.label.isEmpty() || m_group.id.count('\0') == m_group.id.size();
+        return none ? kNoRoom : groupId();
+    }
     QString location() const { return m_location.label; }
     QString locationId() const { return QString::fromLatin1(m_location.id.toHex()); }
     int rssi() const { return m_rssi; }
@@ -126,6 +137,7 @@ private:
     quint32 m_firmwareVersion = 0;   // major << 16 | minor, for comparing
     QString m_newestFirmware;        // set by DeviceManager when another device of this product is newer
     lifx::Membership m_group;
+    bool m_groupKnown = false;
     lifx::Membership m_location;
     int m_rssi = 0;
     QDateTime m_lastSeen;

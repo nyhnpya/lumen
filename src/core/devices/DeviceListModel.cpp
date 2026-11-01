@@ -41,7 +41,8 @@ QVariant DeviceListModel::data(const QModelIndex &index, int role) const
     switch (role) {
     case DeviceRole: return QVariant::fromValue(d);
     case LabelRole: return d->label();
-    case GroupRole: return d->group().isEmpty() ? tr("Finding room…") : d->group();
+    case GroupRole:
+        return d->roomKey().isEmpty() ? tr("Finding room…") : d->roomKey() == Device::kNoRoom ? tr("Not in a room") : d->group();
     case SerialRole: return d->serialString();
     default: return {};
     }

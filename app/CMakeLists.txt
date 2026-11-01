@@ -39,6 +39,7 @@ qt_add_qml_module(lumen
         qml/Inspector.qml
         qml/PacketLogPanel.qml
         qml/SettingsView.qml
+        qml/SetupNetworks.qml
 )
 
 # Bricolage Grotesque, Figtree and JetBrains Mono, all SIL Open Font License (licences alongside).
@@ -57,4 +58,4 @@ set_target_properties(lumen PROPERTIES
     WIN32_EXECUTABLE TRUE
 )
 
-target_link_libraries(lumen PRIVATE lumen_core Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(lumen PRIVATE lumen_core lumen_platform Qt6::Gui Qt6::Quick Qt6::QuickControls2)

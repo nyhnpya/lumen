@@ -62,6 +62,16 @@ ColumnLayout {
 
     // As many 168px+ columns as fit the width (two on narrow screens), like CSS auto-fill: a room
     // with few lights leaves empty columns rather than stretching its tiles.
+    Text {
+        visible: !section.room.assigned
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: "These lights report no room. Open one and use “Open in Workbench” to name it and move it to a room."
+        color: Theme.muted
+        font.family: Theme.fontBody
+        font.pixelSize: Theme.sizeSmall
+    }
+
     // The Item takes its width from the layout; the Flow's own implicit width (from its tiles) would
     // otherwise feed back into the column count.
     Item {
