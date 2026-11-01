@@ -14,6 +14,7 @@ qt_add_library(lumen_core STATIC
     devices/Qos.h
     Config.h Config.cpp
     integrations/AttGateway.h integrations/AttGateway.cpp
+    scenes/SceneStore.h scenes/SceneStore.cpp
 )
 
 # Official catalog from github.com/LIFX/products; refresh it by re-downloading products.json.
