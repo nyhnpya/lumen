@@ -63,6 +63,9 @@ public:
     // your network, `label` and the room (`groupId`, `groupLabel`) are applied if given.
     Q_INVOKABLE void sendWifi(const QString &ssid, const QString &password, int security, const QString &label,
                               const QString &groupId, const QString &groupLabel);
+    // Asks the system for this computer's saved password for `ssid` (macOS asks for approval);
+    // answers with savedPassword().
+    Q_INVOKABLE void fetchSavedPassword(const QString &ssid);
     // Leaves the light's network without setting it up.
     Q_INVOKABLE void leave();
     // Back to idle after done or failed.
@@ -70,6 +73,7 @@ public:
 
 signals:
     void changed();
+    void savedPassword(const QString &ssid, const QString &password, const QString &error);
 
 private:
     void setState(State state, const QString &message);

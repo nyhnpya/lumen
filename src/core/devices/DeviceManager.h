@@ -71,6 +71,8 @@ public:
     // Workbench actions.
     // Moves the device to an existing group (room), Reliable. `groupId` is the 32-hex-digit id.
     Q_INVOKABLE void setGroup(const QString &serial, const QString &groupId, const QString &groupLabel);
+    // A fresh group id for a new room: LIFX rooms are an id and a name that each member stores.
+    Q_INVOKABLE static QString newGroupId();
     // Pulses the light a few times (configurable) and returns it to its colour.
     Q_INVOKABLE void identify(const QString &serial);
     Q_INVOKABLE void reboot(const QString &serial);

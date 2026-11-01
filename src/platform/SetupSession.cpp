@@ -12,6 +12,7 @@
 #include <QDateTime>
 #include <QThread>
 
+#include <memory>
 #include <thread>
 
 namespace lumen {
@@ -196,6 +197,17 @@ void SetupSession::sendWifi(const QString &ssid, const QString &password, int se
         onward();
     };
     m_client->send(std::move(request));
+}
+
+void SetupSession::fetchSavedPassword(const QString &ssid)
+{
+    // The approval prompt blocks the calling thread, so keep it off the UI thread.
+    auto password = std::make_shared<QString>();
+    offThread([ssid, password] {
+        QString error;
+        *password = WifiLink::savedPassword(ssid, &error);
+        return error;
+    }, [this, ssid, password](const QString &error) { emit savedPassword(ssid, *password, error); });
 }
 
 void SetupSession::leave()

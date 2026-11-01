@@ -17,6 +17,9 @@ public:
     static bool join(const QString &ssid, const QString &password, QString *error);
     // Drops the current network; the system then rejoins its preferred network on its own.
     static void leave();
+    // The password this computer saved for `ssid`. macOS asks for an administrator's approval each
+    // time. Empty with `error` set if it's declined or there is none.
+    static QString savedPassword(const QString &ssid, QString *error);
     // Whether `ssid` is in range and needs a password, from a fresh scan. False if not found.
     static bool find(const QString &ssid, bool *secured, QString *error);
 };

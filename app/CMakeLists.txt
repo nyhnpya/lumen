@@ -42,6 +42,7 @@ qt_add_qml_module(lumen
         qml/SetupNetworks.qml
         qml/SetupCodeRow.qml
         qml/SetupWizard.qml
+        qml/RoomPicker.qml
 )
 
 # Bricolage Grotesque, Figtree and JetBrains Mono, all SIL Open Font License (licences alongside).

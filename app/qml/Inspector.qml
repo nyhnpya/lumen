@@ -204,19 +204,19 @@ Panel {
             Layout.fillWidth: true
             visible: inspector.mode === "move"
             spacing: 8
-            LumenCombo {
+            RoomPicker {
                 id: roomPicker
                 Layout.fillWidth: true
-                model: App.rooms
-                textRole: "name"
-                valueRole: "room"
+                allowNone: false
+                exclude: inspector.d.groupId
             }
             LumenButton {
+                Layout.alignment: Qt.AlignTop
                 kind: "primary"
                 text: "Move"
-                enabled: !!roomPicker.currentValue && roomPicker.currentValue.groupId !== inspector.d.groupId
+                enabled: roomPicker.groupId !== "" && roomPicker.groupId !== inspector.d.groupId
                 onClicked: {
-                    App.manager.setGroup(inspector.d.serial, roomPicker.currentValue.groupId, roomPicker.currentValue.name)
+                    App.manager.setGroup(inspector.d.serial, roomPicker.groupId, roomPicker.groupLabel)
                     inspector.mode = ""
                 }
             }

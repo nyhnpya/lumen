@@ -4,6 +4,11 @@
 
 #import <CoreWLAN/CoreWLAN.h>
 
+// CoreWLANUtil.h declares this without extern "C", so from Objective-C++ it would link against a
+// mangled name that doesn't exist. Bind a C declaration to the real symbol instead.
+extern "C" OSStatus lumenFindWiFiPassword(CWKeychainDomain domain, NSData *ssid, NSString *__nullable *__nullable password)
+    __asm__("_CWKeychainFindWiFiPassword");
+
 namespace lumen {
 
 namespace {
@@ -55,6 +60,25 @@ void WifiLink::leave()
     @autoreleasepool {
         if (CWInterface *iface = wifiInterface(nullptr))
             [iface disassociate];
+    }
+}
+
+QString WifiLink::savedPassword(const QString &ssid, QString *error)
+{
+    @autoreleasepool {
+        NSString *password = nil;
+        const QByteArray name = ssid.toUtf8();
+        NSData *ssidData = [NSData dataWithBytes:name.constData() length:NSUInteger(name.size())];
+        const OSStatus status = lumenFindWiFiPassword(kCWKeychainDomainSystem, ssidData, &password);
+        if (status == errSecSuccess && password)
+            return QString::fromNSString(password);
+        if (status == errSecItemNotFound)
+            *error = QObject::tr("This Mac has no saved password for “%1”.").arg(ssid);
+        else if (status == errSecUserCanceled || status == errSecAuthFailed)
+            *error = QObject::tr("macOS didn't allow reading the saved password.");
+        else
+            *error = QObject::tr("Couldn't read the saved password (error %1).").arg(status);
+        return {};
     }
 }
 

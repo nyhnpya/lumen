@@ -27,6 +27,12 @@ void WifiLink::leave()
 {
 }
 
+QString WifiLink::savedPassword(const QString &, QString *error)
+{
+    *error = QObject::tr("Reading saved Wi-Fi passwords isn't supported on this platform yet.");
+    return {};
+}
+
 bool WifiLink::find(const QString &, bool *, QString *error)
 {
     *error = QObject::tr("Scanning for Wi-Fi networks isn't supported on this platform yet.");

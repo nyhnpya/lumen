@@ -366,6 +366,18 @@ private slots:
         QCOMPARE(rig.bulbs[1]->state().group.label, QStringLiteral("Kitchen"));
         QTRY_COMPARE(rooms.count(), 1);
         QVERIFY(bulb2->lastFailure().isEmpty());
+
+        // A room that didn't exist: a fresh id and a name, stored in the light.
+        const QString studio = DeviceManager::newGroupId();
+        QCOMPARE(studio.size(), 32);
+        QVERIFY(studio != DeviceManager::newGroupId());
+        rig.manager.setGroup(bulb2->serialString(), studio, QStringLiteral("Studio"));
+        QTRY_COMPARE(rooms.count(), 2);
+        QCOMPARE(rig.bulbs[1]->state().group.label, QStringLiteral("Studio"));
+        const QVariantList choices = rooms.choices();
+        QCOMPARE(choices.size(), 2);
+        QCOMPARE(choices.last().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Studio"));
+        QCOMPARE(choices.last().toMap().value(QStringLiteral("groupId")).toString(), studio);
     }
 
     void packetLogTimesRetriesAndFailures()

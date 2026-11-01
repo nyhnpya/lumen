@@ -84,15 +84,49 @@ ColumnLayout {
                 placeholderText: "Network name"
             }
             FieldLabel { text: "Password" }
-            RowLayout {
+            ColumnLayout {
                 Layout.fillWidth: true
-                LumenField {
-                    id: password
+                spacing: 6
+                RowLayout {
                     Layout.fillWidth: true
-                    echoMode: showPassword.checked ? TextInput.Normal : TextInput.Password
-                    placeholderText: "Leave empty for an open network"
+                    LumenField {
+                        id: password
+                        Layout.fillWidth: true
+                        echoMode: showPassword.checked ? TextInput.Normal : TextInput.Password
+                        placeholderText: "Leave empty for an open network"
+                    }
+                    Chip { id: showPassword; text: "Show"; checkable: true; selected: checked }
                 }
-                Chip { id: showPassword; text: "Show"; checkable: true; selected: checked }
+                RowLayout {
+                    Layout.fillWidth: true
+                    LumenButton {
+                        id: useSaved
+                        property bool asking: false
+                        kind: "ghost"
+                        text: asking ? "Waiting for macOS…" : "Use this Mac's saved password"
+                        enabled: !asking && network.text.trim().length > 0
+                        onClicked: { asking = true; savedError.text = ""; wizard.s.fetchSavedPassword(network.text.trim()) }
+                    }
+                    Text {
+                        id: savedError
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Theme.crit
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+                }
+                Connections {
+                    target: wizard.s
+                    function onSavedPassword(ssid, value, error) {
+                        useSaved.asking = false
+                        if (ssid !== network.text.trim())
+                            return
+                        if (value)
+                            password.text = value
+                        savedError.text = error
+                    }
+                }
             }
             FieldLabel { text: "Security" }
             LumenCombo {
@@ -110,14 +144,8 @@ ColumnLayout {
                 maximumLength: 32
                 placeholderText: "Optional, e.g. Office Lamp"
             }
-            FieldLabel { text: "Room" }
-            LumenCombo {
-                id: room
-                Layout.fillWidth: true
-                model: [{ groupId: "", name: "No room" }].concat(App.rooms.choices())
-                textRole: "name"
-                valueRole: "groupId"
-            }
+            FieldLabel { text: "Room"; Layout.alignment: Qt.AlignTop; topPadding: 8 }
+            RoomPicker { id: room; Layout.fillWidth: true }
         }
 
         Text {
@@ -138,9 +166,8 @@ ColumnLayout {
                 text: "Set up on Wi-Fi"
                 enabled: network.text.trim().length > 0
                 onClicked: {
-                    const chosen = room.currentIndex > 0 ? room.model[room.currentIndex] : null
                     wizard.s.sendWifi(network.text.trim(), password.text, password.text ? security.currentValue : 1,
-                                      label.text, chosen ? chosen.groupId : "", chosen ? chosen.name : "")
+                                      label.text, room.groupId, room.groupLabel)
                     password.text = ""
                 }
             }

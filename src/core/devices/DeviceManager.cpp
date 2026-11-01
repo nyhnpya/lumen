@@ -1,6 +1,7 @@
 #include "DeviceManager.h"
 
 #include <QStringList>
+#include <QUuid>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -398,6 +399,11 @@ void DeviceManager::setGroup(const QString &serial, const QString &groupId, cons
     // updated_at decides which label wins when devices disagree, so stamp it now.
     d->m_desiredGroup = Membership{ id, groupLabel, quint64(QDateTime::currentMSecsSinceEpoch()) * 1'000'000 };
     startWrite(d, Attribute::Group, 0, reliable());
+}
+
+QString DeviceManager::newGroupId()
+{
+    return QString::fromLatin1(QUuid::createUuid().toRfc4122().toHex());
 }
 
 void DeviceManager::identify(const QString &serial)
