@@ -55,6 +55,8 @@ public:
     const QList<Entry> &entries() const { return m_all; }
 
     Q_INVOKABLE void clear();
+    // The visible entries as text, one per line, for copying.
+    Q_INVOKABLE QString text() const;
 
     // `withPeer`: include the device's address (left out when the log shows one device).
     static QString format(const Entry &e, bool withPeer = true);

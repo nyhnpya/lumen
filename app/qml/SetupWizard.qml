@@ -188,30 +188,50 @@ ColumnLayout {
         }
     }
 
-    // What happened, step by step.
+    // What happened, step by step, including the light's own messages. Selectable, copyable, and
+    // also saved to a file.
+    RowLayout {
+        Layout.fillWidth: true
+        visible: wizard.s.log.length > 0
+        Text {
+            Layout.fillWidth: true
+            text: "STEP LOG"
+            color: Theme.muted
+            font.family: Theme.fontBody
+            font.pixelSize: Theme.sizeEyebrow
+            font.weight: Font.Medium
+            font.letterSpacing: 1.4
+        }
+        CopyButton { content: wizard.s.logText; label: "Copy log" }
+        LumenButton {
+            kind: "ghost"
+            text: "Show log file"
+            onClicked: Qt.openUrlExternally("file://" + wizard.s.logFile.substring(0, wizard.s.logFile.lastIndexOf("/")))
+        }
+    }
     Rectangle {
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(steps.contentHeight + 20, 160)
+        Layout.preferredHeight: 220
         visible: wizard.s.log.length > 0
         radius: Theme.radiusMd
         color: "#07080c"
         border.color: Theme.line
-        ListView {
-            id: steps
+        ScrollView {
+            id: stepScroll
             anchors.fill: parent
-            anchors.margins: 10
-            clip: true
-            model: wizard.s.log
-            onCountChanged: Qt.callLater(positionViewAtEnd)
-            delegate: Text {
-                required property string modelData
-                width: ListView.view.width
-                wrapMode: Text.Wrap
-                text: modelData
+            anchors.margins: 6
+            TextArea {
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.Wrap
+                text: wizard.s.logText
                 color: Theme.muted
+                selectionColor: Theme.alpha(Theme.accent, 0.4)
                 font.family: Theme.fontMono
                 font.pixelSize: 11
-                lineHeight: 1.4
+                background: null
+                // Keep the newest line in view as the log grows.
+                onTextChanged: Qt.callLater(() => { cursorPosition = length })
             }
         }
     }

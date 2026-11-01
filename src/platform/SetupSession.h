@@ -36,6 +36,8 @@ class SetupSession : public QObject
     Q_PROPERTY(QObject *device READ device NOTIFY changed)         // the light, once found
     Q_PROPERTY(QString message READ message NOTIFY changed)        // what's happening, or what went wrong
     Q_PROPERTY(QStringList log READ log NOTIFY changed)
+    Q_PROPERTY(QString logText READ logText NOTIFY changed)        // the log as one block of text
+    Q_PROPERTY(QString logFile READ logFile CONSTANT)              // every session is also appended here
 
 public:
     // idle → joining → finding → connected → sending → returning → waiting → done
@@ -52,6 +54,8 @@ public:
     QObject *device() const;
     QString message() const { return m_message; }
     QStringList log() const { return m_log; }
+    QString logText() const { return m_log.join(QLatin1Char('\n')); }
+    QString logFile() const;
 
     // The network this computer is on now, for display.
     Q_INVOKABLE QString currentNetwork() const;
@@ -81,6 +85,7 @@ private:
     void fail(const QString &message, bool goHome);
     void returnHome(std::function<void()> then);
     void onDeviceSeen(const lifx::Serial &serial, const lifx::Endpoint &endpoint);
+    bool concernsLight(const lifx::Serial &target) const;
     void finishSetup();
     // Runs `work` on a worker thread and `done` back on this thread, unless this object is gone.
     void offThread(std::function<QString()> work, std::function<void(const QString &error)> done);

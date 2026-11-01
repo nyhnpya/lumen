@@ -43,6 +43,7 @@ Panel {
                 text: App.packetLog.paused ? "Resume" : "Pause"
                 onClicked: App.packetLog.paused = !App.packetLog.paused
             }
+            CopyButton { provide: () => App.packetLog.text() }
             LumenButton { kind: "ghost"; text: "Clear"; onClicked: App.packetLog.clear() }
         }
 

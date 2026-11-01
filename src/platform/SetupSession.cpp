@@ -9,6 +9,10 @@
 #include "lifx/Messages.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QStandardPaths>
 #include <QDateTime>
 #include <QThread>
 
@@ -31,6 +35,34 @@ SetupSession::SetupSession(DeviceManager *manager, Discovery *discovery, LanClie
     connect(&m_rescan, &QTimer::timeout, m_discovery, &Discovery::scanNow);
     m_deadline.setSingleShot(true);
     connect(m_discovery, &Discovery::deviceSeen, this, &SetupSession::onDeviceSeen);
+
+    // The light's own traffic goes into the step log, so it tells the whole story on its own.
+    // Message names and sizes only: payloads (which include the Wi-Fi password) are never logged.
+    connect(m_client, &LanClient::packetSent, this, [this](const Header &h, const QHostAddress &to, quint16, int bytes) {
+        if (concernsLight(h.target))
+            note(tr("  → %1 to %2, seq %3, %4 B").arg(messageName(h.type), to.toString()).arg(h.sequence).arg(bytes));
+    });
+    connect(m_client, &LanClient::packetReceived, this, [this](const Packet &p, const QHostAddress &from, quint16) {
+        if (concernsLight(p.header.target))
+            note(tr("  ← %1 from %2, seq %3").arg(messageName(p.header.type), from.toString()).arg(p.header.sequence));
+    });
+    connect(m_client, &LanClient::requestFailed, this, [this](const Serial &target, quint16 type) {
+        if (concernsLight(target))
+            note(tr("  ✕ no reply to %1 after all retries").arg(messageName(type)));
+    });
+}
+
+bool SetupSession::concernsLight(const Serial &target) const
+{
+    if (m_state == State::Idle || m_state == State::Done || m_state == State::Failed)
+        return false;
+    const QString serial = serialToString(target);
+    return m_serial.isEmpty() ? WifiScanner::matchesSerial(m_suffix, serial) : serial == m_serial;
+}
+
+QString SetupSession::logFile() const
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/setup.log");
 }
 
 QString SetupSession::state() const
@@ -73,7 +105,12 @@ void SetupSession::setState(State state, const QString &message)
 
 void SetupSession::note(const QString &line)
 {
-    m_log << QDateTime::currentDateTime().toString(QStringLiteral("hh:mm:ss  ")) + line;
+    const QString stamped = QDateTime::currentDateTime().toString(QStringLiteral("hh:mm:ss.zzz  ")) + line;
+    m_log << stamped;
+    QDir().mkpath(QFileInfo(logFile()).absolutePath());
+    QFile file(logFile());
+    if (file.open(QIODevice::Append | QIODevice::Text))
+        file.write((stamped + QLatin1Char('\n')).toUtf8());
     emit changed();
 }
 
@@ -99,6 +136,7 @@ void SetupSession::connectTo(const QString &setupNetwork)
         return;
     }
     m_log.clear();
+    note(tr("=== %1 · Lumen setup session for “%2”").arg(QDateTime::currentDateTime().toString(Qt::ISODate), setupNetwork));
     m_setupNetwork = setupNetwork;
     m_suffix = parsed->macSuffix;
     m_serial.clear();

@@ -174,6 +174,14 @@ void PacketLog::setPaused(bool paused)
         rebuild();   // catch up on what arrived while paused
 }
 
+QString PacketLog::text() const
+{
+    QStringList lines;
+    for (const Entry &e : m_visible)
+        lines << format(e, m_filter.isEmpty());
+    return lines.join(QLatin1Char('\n'));
+}
+
 void PacketLog::clear()
 {
     m_all.clear();
