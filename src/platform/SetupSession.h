@@ -40,6 +40,10 @@ class SetupSession : public QObject
     Q_PROPERTY(QStringList log READ log NOTIFY changed)
     Q_PROPERTY(QString logText READ logText NOTIFY changed)        // the log as one block of text
     Q_PROPERTY(QString logFile READ logFile CONSTANT)              // every session is also appended here
+    // Networks the light could join: { ssid, rssi, bands, security (lifx::WifiSecurity to use, 0 if
+    // the light can't), problem (why it can't, or "") }. Refreshed when the light is found.
+    Q_PROPERTY(QVariantList networks READ networks NOTIFY networksChanged)
+    Q_PROPERTY(bool scanningNetworks READ scanningNetworks NOTIFY networksChanged)
 
 public:
     // idle → joining → finding → connected → sending → returning → waiting → done
@@ -58,6 +62,9 @@ public:
     QStringList log() const { return m_log; }
     QString logText() const { return m_log.join(QLatin1Char('\n')); }
     QString logFile() const;
+    QVariantList networks() const { return m_networks; }
+    bool scanningNetworks() const { return m_scanningNetworks; }
+    Q_INVOKABLE void scanNetworks();
 
     // The network this computer is on now, for display.
     Q_INVOKABLE QString currentNetwork() const;
@@ -80,6 +87,7 @@ public:
 signals:
     void changed();
     void savedPassword(const QString &ssid, const QString &password, const QString &error);
+    void networksChanged();
 
 private:
     void setState(State state, const QString &message);
@@ -110,6 +118,8 @@ private:
     QString m_targetNetwork, m_targetPassword;
     QString m_label, m_groupId, m_groupLabel;
     QStringList m_log;
+    QVariantList m_networks;
+    bool m_scanningNetworks = false;
     QTimer m_rescan;                  // GetService while looking for the light
     QTimer m_deadline;
     QSslSocket *m_tls = nullptr;

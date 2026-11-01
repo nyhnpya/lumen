@@ -76,12 +76,17 @@ ColumnLayout {
             columnSpacing: 12
             rowSpacing: 10
 
-            FieldLabel { text: "Wi-Fi network" }
-            LumenField {
+            FieldLabel { text: "Wi-Fi network"; Layout.alignment: Qt.AlignTop; topPadding: 8 }
+            NetworkPicker {
                 id: network
                 Layout.fillWidth: true
-                text: wizard.s.homeNetwork
-                placeholderText: "Network name"
+                preferred: wizard.s.homeNetwork
+                // Follow the network's own security unless the user picks one.
+                onSuggestedSecurityChanged: {
+                    const i = wizard.securities.findIndex(x => x.value === suggestedSecurity)
+                    if (i >= 0)
+                        security.currentIndex = i
+                }
             }
             FieldLabel { text: "Password" }
             ColumnLayout {
@@ -104,8 +109,8 @@ ColumnLayout {
                         property bool asking: false
                         kind: "ghost"
                         text: asking ? "Waiting for macOS…" : "Use this Mac's saved password"
-                        enabled: !asking && network.text.trim().length > 0
-                        onClicked: { asking = true; savedError.text = ""; wizard.s.fetchSavedPassword(network.text.trim()) }
+                        enabled: !asking && network.ssid.length > 0
+                        onClicked: { asking = true; savedError.text = ""; wizard.s.fetchSavedPassword(network.ssid) }
                     }
                     Text {
                         id: savedError
@@ -120,7 +125,7 @@ ColumnLayout {
                     target: wizard.s
                     function onSavedPassword(ssid, value, error) {
                         useSaved.asking = false
-                        if (ssid !== network.text.trim())
+                        if (ssid !== network.ssid)
                             return
                         if (value)
                             password.text = value
@@ -164,9 +169,9 @@ ColumnLayout {
             LumenButton {
                 kind: "primary"
                 text: "Set up on Wi-Fi"
-                enabled: network.text.trim().length > 0
+                enabled: network.ssid.length > 0
                 onClicked: {
-                    wizard.s.sendWifi(network.text.trim(), password.text, password.text ? security.currentValue : 1,
+                    wizard.s.sendWifi(network.ssid, password.text, password.text ? security.currentValue : 1,
                                       label.text, room.groupId, room.groupLabel)
                     password.text = ""
                 }

@@ -55,6 +55,43 @@ QString WifiLink::currentNetwork()
     }
 }
 
+QList<WifiLink::Nearby> WifiLink::nearby(QString *error)
+{
+    @autoreleasepool {
+        CWInterface *iface = wifiInterface(error);
+        if (!iface)
+            return {};
+        NSError *scanError = nil;
+        NSSet<CWNetwork *> *found = [iface scanForNetworksWithName:nil error:&scanError];
+        if (!found) {
+            *error = QObject::tr("Wi-Fi scan failed: %1").arg(QString::fromNSString(scanError.localizedDescription));
+            return {};
+        }
+        QList<Nearby> out;
+        for (CWNetwork *n in found) {
+            if (!n.ssid)
+                continue;
+            const QString ssid = QString::fromNSString(n.ssid);
+            auto it = std::find_if(out.begin(), out.end(), [&](const Nearby &x) { return x.ssid == ssid; });
+            if (it == out.end()) {
+                out.append({ ssid, int(n.rssiValue) });
+                it = out.end() - 1;
+            }
+            it->rssi = qMax(it->rssi, int(n.rssiValue));
+            const CWChannelBand band = n.wlanChannel.channelBand;
+            it->band24 |= band == kCWChannelBand2GHz;
+            it->band5 |= band == kCWChannelBand5GHz || band == kCWChannelBand6GHz;
+            it->open |= [n supportsSecurity:kCWSecurityNone];
+            it->wpa |= [n supportsSecurity:kCWSecurityWPAPersonal];
+            it->wpaMixed |= [n supportsSecurity:kCWSecurityWPAPersonalMixed];
+            it->wpa2 |= [n supportsSecurity:kCWSecurityWPA2Personal] || [n supportsSecurity:kCWSecurityWPA3Transition];
+            it->wpa3Only |= [n supportsSecurity:kCWSecurityWPA3Personal] && ![n supportsSecurity:kCWSecurityWPA3Transition];
+        }
+        std::sort(out.begin(), out.end(), [](const Nearby &a, const Nearby &b) { return a.rssi > b.rssi; });
+        return out;
+    }
+}
+
 void WifiLink::leave()
 {
     @autoreleasepool {

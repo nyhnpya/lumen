@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QString>
 
 namespace lumen {
@@ -10,6 +11,17 @@ namespace lumen {
 class WifiLink
 {
 public:
+    // A network in range, merged across its access points (a mesh shows up many times).
+    struct Nearby
+    {
+        QString ssid;
+        int rssi = 0;           // strongest access point
+        bool band24 = false, band5 = false;
+        bool open = false, wpa = false, wpaMixed = false, wpa2 = false, wpa3Only = false;
+    };
+    // Networks in range, strongest first. Empty with `error` set on failure.
+    static QList<Nearby> nearby(QString *error);
+
     static bool supported();
     // The network this computer is on, or empty if none (or the name is withheld).
     static QString currentNetwork();

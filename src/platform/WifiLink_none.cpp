@@ -23,6 +23,12 @@ bool WifiLink::join(const QString &, const QString &, QString *error)
     return false;
 }
 
+QList<WifiLink::Nearby> WifiLink::nearby(QString *error)
+{
+    *error = QObject::tr("Scanning for Wi-Fi networks isn't supported on this platform yet.");
+    return {};
+}
+
 void WifiLink::leave()
 {
 }

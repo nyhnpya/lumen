@@ -18,6 +18,7 @@
 #include <QStandardPaths>
 #include <QDateTime>
 #include <QThread>
+#include <QVariantMap>
 
 #include <memory>
 #include <thread>
@@ -178,6 +179,7 @@ void SetupSession::onDeviceSeen(const Serial &serial, const Endpoint &endpoint)
         m_setupAddress = endpoint.address;
         setState(State::Connected, tr("Found it at %1 (%2). Blink it or switch it to check which light it is.")
                                        .arg(endpoint.address.toString(), serialText));
+        scanNetworks();
     } else if (m_state == State::Waiting && serialText == m_serial && endpoint.address != m_setupAddress) {
         m_rescan.stop();
         m_deadline.stop();
@@ -307,6 +309,47 @@ QT_WARNING_POP
     });
     m_tlsTimer.start(8000);   // connect and handshake
     m_tls->connectToHostEncrypted(m_setupAddress.toString(), kDefaultPort);
+}
+
+void SetupSession::scanNetworks()
+{
+    if (m_scanningNetworks)
+        return;
+    m_scanningNetworks = true;
+    emit networksChanged();
+    auto found = std::make_shared<QList<WifiLink::Nearby>>();
+    offThread([found] {
+        QString error;
+        *found = WifiLink::nearby(&error);
+        return error;
+    }, [this, found](const QString &error) {
+        m_scanningNetworks = false;
+        if (!error.isEmpty())
+            note(error);
+        m_networks.clear();
+        for (const WifiLink::Nearby &n : std::as_const(*found)) {
+            if (WifiScanner::parseSetupNetwork(n.ssid))
+                continue;   // other lights' setup networks aren't somewhere to send a light
+            // LIFX lights are 2.4 GHz only and, as far as known, don't do WPA3.
+            int security = n.wpa2 ? int(WifiSecurity::Wpa2AesPsk) : n.wpaMixed ? int(WifiSecurity::Wpa2MixedPsk)
+                         : n.wpa ? int(WifiSecurity::WpaAesPsk) : n.open ? int(WifiSecurity::Open) : 0;
+            QString problem;
+            if (!n.band24)
+                problem = tr("5 GHz only; LIFX lights need 2.4 GHz");
+            else if (!security && n.wpa3Only)
+                problem = tr("WPA3 only; LIFX lights need WPA2");
+            QStringList bands;
+            if (n.band24)
+                bands << QStringLiteral("2.4");
+            if (n.band5)
+                bands << QStringLiteral("5");
+            m_networks << QVariantMap{ { QStringLiteral("ssid"), n.ssid }, { QStringLiteral("rssi"), n.rssi },
+                                       { QStringLiteral("bands"), bands.join(QStringLiteral(" + ")) + QStringLiteral(" GHz") },
+                                       { QStringLiteral("security"), problem.isEmpty() ? security : 0 },
+                                       { QStringLiteral("problem"), problem } };
+        }
+        emit networksChanged();
+    });
 }
 
 void SetupSession::fetchSavedPassword(const QString &ssid)

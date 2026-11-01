@@ -43,6 +43,7 @@ qt_add_qml_module(lumen
         qml/SetupCodeRow.qml
         qml/SetupWizard.qml
         qml/RoomPicker.qml
+        qml/NetworkPicker.qml
         qml/CopyButton.qml
 )
 
