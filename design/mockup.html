@@ -1,0 +1,750 @@
+<title>Lumen Mockup</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: icon rail + one working canvas; the house's own light bleeds through a blurred ambient layer behind everything. Single dark look by design. */
+:root {
+  --ink: #0a0c11;
+  --surface: #11141b;
+  --raised: #171b24;
+  --line: rgba(214, 222, 255, 0.08);
+  --line-strong: rgba(214, 222, 255, 0.16);
+  --text: #eceef4;
+  --muted: #8b91a3;
+  --faint: #5a6072;
+  --accent: #ffb469;          /* incandescent amber, the colour of a 2700K bulb */
+  --accent-ink: #2a1806;
+  --ok: #5fd39a;
+  --warn: #f2c14e;
+  --crit: #ff6b6b;
+  --info: #7ab8ff;
+  --f-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+  --f-body: "Figtree", "Helvetica Neue", "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r-sm: 8px;
+  --r-md: 14px;
+  --r-lg: 22px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  background: var(--ink);
+  color: var(--text);
+  font-family: var(--f-body);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+/* ambient light layer */
+#ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+#ambient span {
+  position: absolute; width: 55vmax; height: 55vmax; border-radius: 50%;
+  filter: blur(90px); opacity: 0.22; transition: background 1.2s ease, opacity 1.2s ease;
+  animation: drift 40s ease-in-out infinite alternate;
+}
+@keyframes drift { to { transform: translate(6vmax, -4vmax) scale(1.08); } }
+
+.app { position: relative; z-index: 1; display: grid; grid-template-columns: 84px 1fr; height: 100%; }
+
+/* rail */
+.rail {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding-block: 20px; border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 70%, transparent);
+  backdrop-filter: blur(20px);
+}
+.brand { width: 40px; height: 40px; margin-bottom: 18px; display: grid; place-items: center; }
+.brand i { width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff 0, var(--accent) 45%, #a8571c 100%); box-shadow: 0 0 24px var(--accent); }
+.rail a {
+  width: 62px; padding: 10px 0 8px; border-radius: var(--r-md); display: grid; justify-items: center; gap: 4px;
+  color: var(--muted); text-decoration: none; font-size: 11px; letter-spacing: 0.04em;
+}
+.rail a svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.rail a:hover { color: var(--text); background: var(--line); }
+.rail a[aria-current="page"] { color: var(--accent); background: rgba(255, 180, 105, 0.1); }
+.rail .spacer { flex: 1; }
+.conn { font-family: var(--f-mono); font-size: 10px; color: var(--muted); text-align: center; line-height: 1.6; }
+.conn b { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); margin-right: 4px; vertical-align: 1px; }
+
+main {
+  overflow-y: auto; min-width: 0;
+  padding-left: max(32px, env(safe-area-inset-left, 0px)); padding-right: max(32px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 80px;
+}
+.view { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+
+/* page head */
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.eyebrow { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+h1 { font-family: var(--f-display); font-weight: 600; font-size: clamp(30px, 4vw, 44px); line-height: 1.05; margin: 4px 0 0; letter-spacing: -0.02em; text-wrap: balance; }
+h2 { font-family: var(--f-display); font-weight: 600; font-size: 21px; margin: 0; letter-spacing: -0.01em; }
+h3 { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 500; margin: 0 0 10px; }
+.summary { display: flex; gap: 28px; flex-wrap: wrap; }
+.stat { display: grid; gap: 2px; }
+.stat b { font-family: var(--f-display); font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 12px; color: var(--muted); }
+
+.btn {
+  border: 1px solid var(--line-strong); background: var(--raised); border-radius: 999px;
+  padding: 8px 16px; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 8px;
+}
+.btn:hover { border-color: rgba(214, 222, 255, 0.3); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.ghost { background: transparent; }
+.btn.danger { color: var(--crit); }
+
+/* rooms */
+.room { display: flex; flex-direction: column; gap: 14px; }
+.room-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.room-head .count { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.room-head .grow { flex: 1; }
+.room-dim { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+
+.tile {
+  position: relative; border-radius: var(--r-lg); overflow: hidden; isolation: isolate;
+  background: var(--surface); border: 1px solid var(--line);
+  transition: border-color 0.4s, transform 0.2s;
+}
+.tile::before {
+  content: ""; position: absolute; inset: -30%; z-index: -1;
+  background: radial-gradient(circle at 50% 35%, var(--g, transparent) 0, transparent 60%);
+  transition: background 0.6s ease;
+}
+.tile:hover { transform: translateY(-2px); border-color: var(--line-strong); }
+.tile.sel { border-color: var(--accent); }
+.tile-open {
+  all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 2px; width: 100%;
+  padding: 18px 16px 16px; min-height: 156px; align-content: end;
+}
+.tile-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: var(--r-lg); }
+.orb {
+  position: absolute; top: 18px; left: 16px; width: 38px; height: 38px; border-radius: 50%;
+  background: var(--orb); box-shadow: 0 0 34px 4px var(--g, transparent);
+  transition: background 0.6s ease, box-shadow 0.6s ease;
+}
+.tname { font-weight: 600; font-size: 15px; }
+.tmeta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tile.off .tname { color: var(--muted); }
+.tile.offline { opacity: 0.55; }
+.tile.offline .tmeta { color: var(--crit); }
+
+.switch {
+  position: absolute; top: 18px; right: 14px; width: 40px; height: 24px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.06); padding: 0;
+}
+.switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--muted); transition: transform 0.25s, background 0.25s;
+}
+.switch[aria-pressed="true"] { background: rgba(255, 180, 105, 0.25); border-color: rgba(255, 180, 105, 0.5); }
+.switch[aria-pressed="true"]::after { transform: translateX(16px); background: var(--accent); }
+.switch:disabled { opacity: 0.4; cursor: not-allowed; }
+
+input[type="range"] { accent-color: var(--accent); width: 140px; }
+
+/* drawer */
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 20; width: min(400px, 100%);
+  padding: calc(24px + env(safe-area-inset-top, 0px)) max(24px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) 24px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(30px);
+  border-left: 1px solid var(--line-strong); overflow-y: auto;
+  transform: translateX(105%); transition: transform 0.35s cubic-bezier(.2,.8,.2,1);
+  display: flex; flex-direction: column; gap: 22px;
+}
+.drawer.open { transform: none; }
+.drawer-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.drawer-top .sub { font-size: 13px; color: var(--muted); }
+.x { background: none; border: 0; color: var(--muted); font-size: 22px; line-height: 1; padding: 4px 8px; }
+.wheel-wrap { position: relative; width: 240px; height: 240px; margin: 0 auto; }
+#wheel { width: 240px; height: 240px; border-radius: 50%; cursor: crosshair; touch-action: none; display: block; }
+#wheel-dot { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 2px 8px rgba(0,0,0,.5); pointer-events: none; }
+.ctl { display: grid; grid-template-columns: 90px 1fr 64px; align-items: center; gap: 12px; font-size: 13px; }
+.ctl label { color: var(--muted); }
+.ctl input[type="range"] { width: 100%; }
+.ctl output { font-family: var(--f-mono); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.kelvin-track { accent-color: #ffd2a1; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  border: 1px solid var(--line-strong); background: transparent; border-radius: 999px; padding: 5px 12px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;
+}
+.chip i { width: 10px; height: 10px; border-radius: 50%; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 13px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; font-family: var(--f-mono); font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+.scrim { position: fixed; inset: 0; z-index: 19; background: rgba(0, 0, 0, 0.35); }
+
+/* scenes */
+.scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.scene { border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; }
+.scene-glow { height: 120px; position: relative; overflow: hidden; }
+.scene-glow span { position: absolute; width: 90px; height: 90px; border-radius: 50%; filter: blur(26px); opacity: .85; }
+.scene-body { padding: 16px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+.scene-body p { margin: 0; font-size: 13px; color: var(--muted); }
+.scene-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: 0.04em; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.ok { color: var(--ok); } .pill.warn { color: var(--warn); } .pill.crit { color: var(--crit); } .pill.info { color: var(--info); } .pill.mute { color: var(--muted); }
+
+/* workbench */
+.bench { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.panel { background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 18px; min-width: 0; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.scroll-x { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 500; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.mono { font-family: var(--f-mono); font-size: 12px; color: var(--muted); }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
+tbody tr.sel { background: rgba(255, 180, 105, 0.08); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; }
+.bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; vertical-align: -1px; margin-right: 6px; }
+.bars i { width: 3px; background: var(--faint); border-radius: 1px; }
+.bars i.on { background: currentColor; }
+.search { background: var(--raised); border: 1px solid var(--line-strong); border-radius: 999px; padding: 7px 14px; font-size: 13px; width: 200px; max-width: 100%; }
+.side { display: flex; flex-direction: column; gap: 20px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.hsbk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.hsbk div { background: var(--raised); border-radius: var(--r-sm); padding: 8px 10px; display: grid; gap: 2px; }
+.hsbk span { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+.hsbk b { font-family: var(--f-mono); font-size: 13px; font-weight: 500; }
+.log {
+  font-family: var(--f-mono); font-size: 11.5px; line-height: 1.75; height: 280px; overflow-y: auto;
+  background: #07080c; border-radius: var(--r-md); padding: 10px 12px; border: 1px solid var(--line);
+}
+.log div { white-space: pre; }
+.log .tx { color: var(--info); } .log .rx { color: var(--ok); } .log .t { color: var(--faint); } .log .warn { color: var(--warn); }
+.send { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 10px; }
+.send select { background: var(--raised); border: 1px solid var(--line-strong); border-radius: 999px; padding: 7px 12px; font-size: 13px; min-width: 0; }
+.confirm { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--warn); flex-wrap: wrap; }
+
+/* audit */
+.findings { display: flex; flex-direction: column; gap: 10px; }
+.finding {
+  display: grid; grid-template-columns: 4px 1fr auto; gap: 16px; align-items: center;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 14px 16px 14px 0; overflow: hidden;
+}
+.finding .stripe { align-self: stretch; margin: -14px 0; }
+.finding .what { display: grid; gap: 2px; min-width: 0; }
+.finding .what b { font-weight: 600; }
+.finding .what span { font-size: 13px; color: var(--muted); }
+.finding .tags { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.finding.done { opacity: 0.5; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.filters .chip[aria-pressed="true"] { background: var(--text); color: var(--ink); border-color: var(--text); }
+
+/* toast */
+#toast {
+  position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom, 0px)); z-index: 40;
+  transform: translate(-50%, 20px); opacity: 0; transition: all 0.3s;
+  background: var(--raised); border: 1px solid var(--line-strong); border-radius: 999px; padding: 10px 18px; font-size: 13px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.5); max-width: calc(100% - 32px);
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+.note { font-size: 12px; color: var(--faint); }
+
+@media (max-width: 960px) { .bench { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) {
+  .app { grid-template-columns: 1fr; }
+  .rail {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; flex-direction: row; justify-content: space-around;
+    padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+    border-right: 0; border-top: 1px solid var(--line);
+  }
+  .rail .brand, .rail .spacer, .rail .conn { display: none; }
+  main { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 110px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .drawer { top: auto; height: 86%; width: 100%; border-left: 0; border-top: 1px solid var(--line-strong); border-radius: var(--r-lg) var(--r-lg) 0 0; transform: translateY(105%); padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+  .finding { grid-template-columns: 4px 1fr; }
+  .finding .btn { grid-column: 2; justify-self: start; }
+  .room-dim input { width: 100px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+
+<div id="ambient"><span></span><span></span><span></span><span></span></div>
+
+<div class="app">
+  <nav class="rail" aria-label="Sections">
+    <div class="brand" aria-hidden="true"><i></i></div>
+    <a href="#home" data-view="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <a href="#scenes" data-view="scenes"><svg viewBox="0 0 24 24"><circle cx="8" cy="9" r="4"/><circle cx="16" cy="9" r="4"/><circle cx="12" cy="15" r="4"/></svg>Scenes</a>
+    <a href="#workbench" data-view="workbench"><svg viewBox="0 0 24 24"><path d="M4 17l5-5-5-5M12 19h8"/></svg>Workbench</a>
+    <a href="#audit" data-view="audit"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg>Audit</a>
+    <div class="spacer"></div>
+    <div class="conn"><b></b>LAN<br><b></b>Cloud</div>
+  </nav>
+
+  <main id="main"></main>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" aria-label="Bulb controls" aria-hidden="true"></aside>
+<div id="toast" role="status"></div>
+
+<script>
+// ---------- sample house (example data, not your real bulbs) ----------
+const ROOMS = [
+  ["Living Room", ["Floor Lamp", "Sofa Left", "Sofa Right", "Reading Nook", "Bookshelf", "Window"]],
+  ["Kitchen", ["Pendant 1", "Pendant 2", "Pendant 3", "Island", "Pantry"]],
+  ["Dining", ["Chandelier 1", "Chandelier 2", "Chandelier 3", "Sideboard"]],
+  ["Primary Bedroom", ["Bedside Right", "Bedside Left", "Ceiling", "Closet", "Dresser"]],
+  ["Office", ["Desk", "Key Light", "Ceiling", "Lamp"]],
+  ["Hallway", ["Hallway 1", "Hallway 2", "Stairs", "Landing"]],
+  ["Porch", ["Porch Left", "Porch Right", "Lamp", "Garage"]],
+];
+const PRODUCTS = [
+  { pid: 91, name: "LIFX Color A19", kMin: 1500, kMax: 9000, color: true },
+  { pid: 97, name: "LIFX A19", kMin: 1500, kMax: 9000, color: true },
+  { pid: 66, name: "LIFX Mini White", kMin: 2700, kMax: 2700, color: false },
+  { pid: 99, name: "LIFX Clean (HEV)", kMin: 1500, kMax: 9000, color: true },
+  { pid: 109, name: "LIFX A19 Night Vision", kMin: 1500, kMax: 9000, color: true },
+];
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pick = a => a[Math.floor(rnd() * a.length)];
+const hex2 = n => n.toString(16).padStart(2, "0");
+
+const PRESETS = [
+  { h: 30, s: 0, k: 2700 }, { h: 30, s: 0, k: 2200 }, { h: 28, s: 0.55, k: 3500 },
+  { h: 265, s: 0.75, k: 3500 }, { h: 200, s: 0.6, k: 3500 }, { h: 330, s: 0.7, k: 3500 },
+  { h: 0, s: 0, k: 4000 }, { h: 15, s: 0.85, k: 3500 },
+];
+const BULBS = [];
+let ipn = 40;
+ROOMS.forEach(([room, labels], ri) => {
+  labels.forEach((label, i) => {
+    const prod = room === "Office" && i === 1 ? PRODUCTS[1] : room === "Hallway" ? PRODUCTS[2] : room === "Porch" && i < 2 ? PRODUCTS[4] : pick([PRODUCTS[0], PRODUCTS[0], PRODUCTS[1], PRODUCTS[3]]);
+    const p = prod.color ? pick(PRESETS) : { h: 0, s: 0, k: 2700 };
+    BULBS.push({
+      id: "d073d5" + hex2(Math.floor(rnd() * 255)) + hex2(Math.floor(rnd() * 255)) + hex2(Math.floor(rnd() * 255)),
+      label, room, prod,
+      on: rnd() > 0.35, h: p.h, s: p.s, b: 0.35 + rnd() * 0.6, k: p.k,
+      ip: "192.168.1." + (ipn++),
+      rssi: -48 - Math.floor(rnd() * 22),
+      fw: "3.90", up: Math.floor(rnd() * 40 * 86400),
+      online: true, cloud: "ok",
+    });
+  });
+});
+// seed a few realistic problems for the audit and inspector
+const byLabel = (room, l) => BULBS.find(b => b.room === room && b.label === l);
+Object.assign(byLabel("Hallway", "Hallway 2"), { online: false, on: false });
+Object.assign(byLabel("Porch", "Porch Left"), { rssi: -79 });
+Object.assign(byLabel("Office", "Desk"), { fw: "3.70" });
+Object.assign(byLabel("Kitchen", "Pendant 3"), { cloud: "missing" });
+Object.assign(byLabel("Primary Bedroom", "Bedside Left"), { cloud: "mismatch" });
+Object.assign(byLabel("Living Room", "Floor Lamp"), { on: true, h: 30, s: 0, k: 2700, b: 0.8 });
+Object.assign(byLabel("Living Room", "Reading Nook"), { on: true, h: 265, s: 0.75, b: 0.6 });
+Object.assign(byLabel("Kitchen", "Island"), { on: true, h: 0, s: 0, k: 4000, b: 0.95 });
+
+// ---------- colour ----------
+const clamp = (v, a = 0, b = 255) => Math.max(a, Math.min(b, v));
+function kelvinRGB(k) {
+  const t = k / 100; let r, g, b;
+  if (t <= 66) { r = 255; g = 99.47 * Math.log(t) - 161.12; b = t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04; }
+  else { r = 329.7 * Math.pow(t - 60, -0.1332); g = 288.12 * Math.pow(t - 60, -0.0755); b = 255; }
+  return [clamp(r), clamp(g), clamp(b)];
+}
+function hueRGB(h) {
+  const f = n => { const k = (n + h / 60) % 6; return 255 * (1 - Math.max(0, Math.min(k, 4 - k, 1))); };
+  return [f(5), f(3), f(1)];
+}
+function rgbOf(b) {
+  const w = kelvinRGB(b.k), c = hueRGB(b.h);
+  return w.map((v, i) => Math.round(v * (1 - b.s) + c[i] * b.s));
+}
+const css = (rgb, a = 1) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
+const shade = (rgb, f) => rgb.map(v => Math.round(v * f));
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pct = b => Math.round(b.b * 100) + "%";
+const fmtUp = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600); return d ? `${d}d ${h}h` : `${h}h`; };
+const mac = id => id.match(/../g).join(":");
+let toastT;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
+
+function metaOf(b) {
+  if (!b.online) return "Not responding · 3 days";
+  if (!b.on) return "Off";
+  return pct(b) + " · " + (b.s > 0.05 ? Math.round(b.h) + "°" : b.k + "K");
+}
+function paintTile(el, b) {
+  const rgb = rgbOf(b), lit = b.on && b.online;
+  el.classList.toggle("off", !lit);
+  el.classList.toggle("offline", !b.online);
+  el.style.setProperty("--g", lit ? css(rgb, 0.18 + b.b * 0.5) : "transparent");
+  el.style.setProperty("--orb", lit
+    ? `radial-gradient(circle at 38% 32%, rgba(255,255,255,.95) 0, ${css(rgb)} 42%, ${css(shade(rgb, .55))} 100%)`
+    : "radial-gradient(circle at 38% 32%, #3a3f4c 0, #1d2029 70%)");
+  el.querySelector(".tmeta").textContent = metaOf(b);
+  const sw = el.querySelector(".switch");
+  sw.setAttribute("aria-pressed", lit); sw.disabled = !b.online;
+}
+function paintAmbient() {
+  const lit = BULBS.filter(b => b.on && b.online).sort((a, b) => b.b - a.b);
+  const spots = [["-10%", "-15%"], ["55%", "-20%"], ["-15%", "55%"], ["60%", "50%"]];
+  document.querySelectorAll("#ambient span").forEach((s, i) => {
+    const b = lit[i * 3] || lit[i];
+    s.style.left = spots[i][0]; s.style.top = spots[i][1];
+    s.style.background = b ? css(rgbOf(b)) : "transparent";
+  });
+}
+
+// ---------- views ----------
+let selected = null;
+const VIEWS = {
+  home() {
+    const on = BULBS.filter(b => b.on && b.online).length;
+    const off = BULBS.filter(b => !b.online).length;
+    const watts = BULBS.filter(b => b.on && b.online).reduce((t, b) => t + 9 * b.b, 0);
+    return `
+    <div class="head">
+      <div><div class="eyebrow">Sunday evening · Sunset 5:52 pm</div><h1>Good evening, Mark.</h1></div>
+      <div class="summary">
+        <div class="stat"><b id="s-on">${on}</b><span>of ${BULBS.length} lights on</span></div>
+        <div class="stat"><b id="s-w">${Math.round(watts)} W</b><span>estimated draw</span></div>
+        <div class="stat"><b style="color:${off ? "var(--crit)" : "var(--ok)"}">${off}</b><span>not responding</span></div>
+      </div>
+    </div>
+    ${ROOMS.map(([room]) => {
+      const bs = BULBS.filter(b => b.room === room);
+      const avg = Math.round(bs.reduce((t, b) => t + b.b, 0) / bs.length * 100);
+      return `<section class="room" data-room="${esc(room)}">
+        <div class="room-head">
+          <h2>${esc(room)}</h2><span class="count"></span><span class="grow"></span>
+          <label class="room-dim" for="dim-${esc(room).replace(/\W/g, "")}">Brightness
+            <input type="range" id="dim-${esc(room).replace(/\W/g, "")}" min="1" max="100" value="${avg}" data-dim="${esc(room)}"></label>
+          <button class="btn ghost" data-roomtoggle="${esc(room)}">Toggle all</button>
+        </div>
+        <div class="tiles">${bs.map(b => `
+          <div class="tile" data-id="${b.id}">
+            <span class="orb"></span>
+            <button class="tile-open" data-open="${b.id}"><span class="tname">${esc(b.label)}</span><span class="tmeta"></span></button>
+            <button class="switch" data-toggle="${b.id}" aria-label="Power ${esc(b.label)}"></button>
+          </div>`).join("")}</div>
+      </section>`;
+    }).join("")}`;
+  },
+
+  scenes() {
+    const S = [
+      ["Evening", "Warm 2700K throughout, living areas at 60%, 3s fade", ["#ffbf7a", "#ffb469", "#ffc98f", "#f2a35a"], ["ok", "Synced"], 31],
+      ["Movie Night", "Living room violet wash, everything else off", ["#7b5cff", "#a46bff", "#3d2aa8"], ["ok", "Synced"], 6],
+      ["Focus", "Office 5000K at 100%, Key Light angled warm", ["#e8f0ff", "#ffffff", "#ffd9ad"], ["warn", "Changed here"], 4],
+      ["Dinner Party", "Chandeliers 2200K low, pendants amber, sideboard rose", ["#ff9a4d", "#ff6f6f", "#ffb469", "#ff8fb3"], ["info", "Only in Lumen"], 12],
+      ["Night Path", "Hallway and stairs at 5% 2000K, 10 min fade", ["#ff8a3d", "#c45a1c"], ["mute", "Only in LIFX Cloud"], 4],
+      ["Wake Up", "Bedroom ramps from 1% red to 4000K over 20 minutes", ["#ff5a3d", "#ffb469", "#fff0d6"], ["ok", "Synced"], 5],
+    ];
+    return `
+    <div class="head">
+      <div><div class="eyebrow">6 scenes · last cloud sync 4 min ago</div><h1>Scenes</h1></div>
+      <div class="actions"><button class="btn" data-act="sync">Sync with LIFX Cloud</button><button class="btn primary" data-act="capture">Capture current lights</button></div>
+    </div>
+    <div class="scenes">${S.map(([n, d, cols, [st, stl], cnt], i) => `
+      <article class="scene">
+        <div class="scene-glow">${cols.map((c, j) => `<span style="background:${c};left:${8 + j * (80 / cols.length)}%;top:${15 + (j % 2) * 30}px"></span>`).join("")}</div>
+        <div class="scene-body">
+          <h2>${n}</h2><p>${d}</p>
+          <div class="scene-foot"><span class="pill ${st}">${stl}</span><button class="btn" data-apply="${n}" data-n="${cnt}">Apply</button></div>
+        </div>
+      </article>`).join("")}</div>
+    <p class="note">Scenes are stored in Lumen with per-bulb transitions. "Synced" scenes are also pushed to LIFX Cloud, so they appear in the LIFX app and can be triggered by Alexa.</p>`;
+  },
+
+  workbench() {
+    if (!selected) selected = BULBS[0].id;
+    return `
+    <div class="head">
+      <div><div class="eyebrow">LAN · 192.168.1.0/24 · ${BULBS.length} devices answered GetService</div><h1>Workbench</h1></div>
+      <div class="actions"><button class="btn" data-act="rescan">Rescan network</button></div>
+    </div>
+    <div class="bench">
+      <div class="panel">
+        <div class="panel-head"><h3 style="margin:0">Devices</h3><input class="search" id="q" placeholder="Filter by label, IP, MAC" aria-label="Filter devices"></div>
+        <div class="scroll-x"><table>
+          <thead><tr><th>Label</th><th>Room</th><th>Product</th><th>FW</th><th>IP</th><th>Signal</th><th>Cloud</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table></div>
+      </div>
+      <div class="side" id="inspector"></div>
+    </div>`;
+  },
+
+  audit() {
+    return `
+    <div class="head">
+      <div><div class="eyebrow">Fleet audit · checked ${BULBS.length} devices, 2 ecosystems</div><h1>7 things need attention</h1></div>
+      <div class="actions"><button class="btn" data-act="rescan">Run audit again</button></div>
+    </div>
+    <div class="filters" role="group" aria-label="Filter findings">
+      ${["All", "Connectivity", "Naming", "Cloud & Alexa", "Apple Home", "Firmware"].map((f, i) => `<button class="chip" aria-pressed="${i === 0}" data-filter="${f}">${f}</button>`).join("")}
+    </div>
+    <div class="findings">${FINDINGS.map((f, i) => `
+      <div class="finding" data-cat="${f.cat}" id="f${i}">
+        <span class="stripe" style="background:var(--${f.sev})"></span>
+        <div class="what"><b>${f.title}</b><span>${f.detail}</span>
+          <div class="tags"><span class="pill ${f.sev}">${{ crit: "Critical", warn: "Warning", info: "Info" }[f.sev]}</span><span class="pill mute">${f.cat}</span></div></div>
+        <button class="btn ${f.fix ? "primary" : ""}" data-fix="${i}">${f.action}</button>
+      </div>`).join("")}</div>`;
+  },
+};
+
+const FINDINGS = [
+  { sev: "crit", cat: "Connectivity", title: "Hallway 2 hasn't answered in 3 days", detail: "Last seen at 192.168.1.61. It may be switched off at the wall, or it may have picked up a new IP address.", action: "Search by MAC", fix: true },
+  { sev: "warn", cat: "Cloud & Alexa", title: "Kitchen Pendant 3 isn't in your LIFX Cloud account", detail: "It works on the LAN, but Alexa and the LIFX app can't see it. It is probably still claimed by a previous owner account.", action: "Re-claim to cloud", fix: true },
+  { sev: "warn", cat: "Naming", title: "\"Lamp\" is used in both Office and Porch", detail: "Alexa resolves names across your whole home, so \"turn off Lamp\" is ambiguous.", action: "Rename one", fix: true },
+  { sev: "warn", cat: "Cloud & Alexa", title: "Bedside Left has a different group in the cloud", detail: "LAN says group \"Primary Bedroom\" (2f1c…a9). LIFX Cloud says \"Bedroom\" (7be0…13). The LIFX app shows it in the wrong room.", action: "Use LAN value", fix: true },
+  { sev: "warn", cat: "Connectivity", title: "Porch Left signal is weak (−79 dBm)", detail: "Expect dropped commands below −75 dBm. The nearest access point is probably on the far side of the garage.", action: "Show signal history", fix: false },
+  { sev: "info", cat: "Firmware", title: "Office Desk is on firmware 3.70", detail: "3.90 is current. Firmware updates can only be installed from the LIFX mobile app.", action: "How to update", fix: false },
+  { sev: "info", cat: "Apple Home", title: "Garage advertises Matter but isn't in Apple Home", detail: "Found _matterc._udp on the network, so it is still waiting to be commissioned. Lumen v1 can't pair it yet.", action: "Show setup code", fix: false },
+];
+
+// ---------- workbench pieces ----------
+function bars(rssi) {
+  const n = rssi > -55 ? 4 : rssi > -65 ? 3 : rssi > -75 ? 2 : 1;
+  const col = n >= 3 ? "var(--ok)" : n === 2 ? "var(--warn)" : "var(--crit)";
+  return `<span class="bars" style="color:${col}">${[4, 7, 10, 12].map((h, i) => `<i style="height:${h}px" class="${i < n ? "on" : ""}"></i>`).join("")}</span>${rssi} dBm`;
+}
+const cloudPill = c => ({ ok: '<span class="pill ok">Linked</span>', missing: '<span class="pill warn">Missing</span>', mismatch: '<span class="pill warn">Differs</span>' }[c]);
+function renderRows(q = "") {
+  q = q.toLowerCase();
+  $("#rows").innerHTML = BULBS.filter(b => !q || [b.label, b.room, b.ip, mac(b.id)].join(" ").toLowerCase().includes(q)).map(b => `
+    <tr data-row="${b.id}" class="${b.id === selected ? "sel" : ""}">
+      <td><span class="dot" style="background:${b.on && b.online ? css(rgbOf(b)) : "#2a2e38"};box-shadow:${b.on && b.online ? "0 0 8px " + css(rgbOf(b), .7) : "none"}"></span>${esc(b.label)}</td>
+      <td>${esc(b.room)}</td><td>${b.prod.name}</td>
+      <td class="mono" style="${b.fw !== "3.90" ? "color:var(--warn)" : ""}">${b.fw}</td>
+      <td class="mono">${b.online ? b.ip : '<span style="color:var(--crit)">no reply</span>'}</td>
+      <td>${b.online ? bars(b.rssi) : "—"}</td><td>${cloudPill(b.cloud)}</td>
+    </tr>`).join("");
+}
+function renderInspector() {
+  const b = BULBS.find(x => x.id === selected);
+  const hu = Math.round(b.h / 360 * 65535), sa = Math.round(b.s * 65535), br = Math.round(b.b * 65535);
+  $("#inspector").innerHTML = `
+    <div class="panel">
+      <div class="panel-head"><div><h2>${esc(b.label)}</h2><div class="note">${esc(b.room)} · ${b.prod.name} (product ${b.prod.pid})</div></div>
+        <span class="pill ${b.online ? "ok" : "crit"}">${b.online ? "Responding" : "No reply"}</span></div>
+      <h3>Live state · LightState (107)</h3>
+      <div class="hsbk">
+        <div><span>Hue</span><b>${hu}</b></div><div><span>Sat</span><b>${sa}</b></div>
+        <div><span>Bri</span><b>${br}</b></div><div><span>Kelvin</span><b>${b.k}</b></div>
+      </div>
+      <dl class="kv" style="margin-top:16px">
+        <dt>Serial / MAC</dt><dd>${mac(b.id)}</dd>
+        <dt>IP / port</dt><dd>${b.ip}:56700</dd>
+        <dt>Host firmware</dt><dd>${b.fw} (build 2024-03-11)</dd>
+        <dt>Wi-Fi signal</dt><dd>${b.rssi} dBm</dd>
+        <dt>Uptime</dt><dd>${fmtUp(b.up)}</dd>
+        <dt>Location</dt><dd>Home · 9a41…0c2e</dd>
+        <dt>Group</dt><dd>${esc(b.room)} · ${b.id.slice(6)}…a9</dd>
+        <dt>Matter</dt><dd>${b.room === "Porch" && b.label === "Garage" ? "Advertising, not commissioned" : "Not advertised"}</dd>
+      </dl>
+      <div class="actions" style="margin-top:16px">
+        <button class="btn" data-act="identify">Identify (blink)</button>
+        <button class="btn" data-act="rename">Rename</button>
+        <button class="btn" data-act="regroup">Move to group</button>
+        <button class="btn danger" data-act="reboot">Reboot</button>
+      </div>
+      <div id="confirm"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h3 style="margin:0">Packet log</h3><button class="btn ghost" data-act="pause">${paused ? "Resume" : "Pause"}</button></div>
+      <div class="log" id="log" aria-live="off"></div>
+      <div class="send">
+        <select id="msg" aria-label="Message to send">
+          ${Object.keys(MSGS).map(m => `<option>${m}</option>`).join("")}
+        </select>
+        <button class="btn primary" data-act="send">Send to ${esc(b.label)}</button>
+      </div>
+    </div>`;
+  logLines.forEach(l => appendLog(l, false));
+}
+const MSGS = {
+  "GetService (2)": ["StateService (3)", 41], "GetHostFirmware (14)": ["StateHostFirmware (15)", 56],
+  "GetWifiInfo (16)": ["StateWifiInfo (17)", 50], "GetLabel (23)": ["StateLabel (25)", 68],
+  "GetVersion (32)": ["StateVersion (33)", 48], "GetLocation (48)": ["StateLocation (50)", 92],
+  "GetGroup (51)": ["StateGroup (53)", 92], "EchoRequest (58)": ["EchoResponse (59)", 100],
+  "GetColor (101)": ["LightState (107)", 88],
+};
+let logLines = [], seq = 12, paused = false;
+const ts = () => new Date().toTimeString().slice(0, 8) + "." + String(Date.now() % 1000).padStart(3, "0");
+function pushLog(cls, text) {
+  const l = { cls, text: `${ts()}  ${text}` };
+  logLines.push(l); if (logLines.length > 150) logLines.shift();
+  appendLog(l, true);
+}
+function appendLog(l, trim) {
+  const log = $("#log"); if (!log) return;
+  const d = document.createElement("div");
+  d.className = l.cls; d.textContent = l.text; log.appendChild(d);
+  if (trim && log.children.length > 150) log.firstChild.remove();
+  log.scrollTop = log.scrollHeight;
+}
+function exchange(b, m) {
+  const [reply, size] = MSGS[m];
+  seq = (seq + 1) % 256;
+  pushLog("tx", `→ ${b.ip.padEnd(14)} ${m.padEnd(22)} seq ${String(seq).padStart(3)}  36 B`);
+  if (!b.online) { setTimeout(() => pushLog("warn", `✕ ${b.ip.padEnd(14)} no reply after 3 retries (750 ms)`), 300); return; }
+  const ms = 6 + Math.floor(rnd() * 30);
+  setTimeout(() => pushLog("rx", `← ${b.ip.padEnd(14)} ${reply.padEnd(22)} seq ${String(seq).padStart(3)}  ${size} B  ${ms} ms`), ms * 4);
+}
+setInterval(() => {
+  if (paused || location.hash !== "#workbench") return;
+  const b = rnd() > 0.5 ? BULBS.find(x => x.id === selected) : pick(BULBS);
+  exchange(b, rnd() > 0.3 ? "GetColor (101)" : pick(Object.keys(MSGS)));
+}, 1600);
+
+// ---------- drawer ----------
+function openDrawer(id) {
+  const b = BULBS.find(x => x.id === id); selected = id;
+  document.querySelectorAll(".tile").forEach(t => t.classList.toggle("sel", t.dataset.id === id));
+  const d = $("#drawer");
+  d.innerHTML = `
+    <div class="drawer-top"><div><h2>${esc(b.label)}</h2><div class="sub">${esc(b.room)} · ${b.prod.name}</div></div><button class="x" data-act="close" aria-label="Close">×</button></div>
+    ${b.prod.color ? `<div class="wheel-wrap"><canvas id="wheel" width="480" height="480" aria-label="Hue and saturation"></canvas><span id="wheel-dot"></span></div>` : `<p class="note">This bulb is white only, fixed at 2700K. Brightness is the only control.</p>`}
+    <div style="display:grid;gap:14px">
+      <div class="ctl"><label for="c-b">Brightness</label><input type="range" id="c-b" min="1" max="100" value="${Math.round(b.b * 100)}"><output id="o-b">${pct(b)}</output></div>
+      ${b.prod.color ? `<div class="ctl"><label for="c-k">White temp</label><input type="range" class="kelvin-track" id="c-k" min="${b.prod.kMin}" max="${b.prod.kMax}" step="50" value="${b.k}"><output id="o-k">${b.k}K</output></div>` : ""}
+      <div class="ctl"><label for="c-t">Fade</label><input type="range" id="c-t" min="0" max="5000" step="100" value="400"><output id="o-t">0.4 s</output></div>
+    </div>
+    ${b.prod.color ? `<div><h3>Whites</h3><div class="chips">${[[2200, "Candle"], [2700, "Warm"], [3500, "Neutral"], [5000, "Cool"], [6500, "Daylight"]].map(([k, n]) => `<button class="chip" data-white="${k}"><i style="background:${css(kelvinRGB(k))}"></i>${n} ${k}K</button>`).join("")}</div></div>` : ""}
+    <div><h3>Device</h3><dl class="kv"><dt>IP</dt><dd>${b.ip}</dd><dt>MAC</dt><dd>${mac(b.id)}</dd><dt>Firmware</dt><dd>${b.fw}</dd><dt>Signal</dt><dd>${b.rssi} dBm</dd></dl></div>
+    <a class="btn" href="#workbench" style="align-self:flex-start;text-decoration:none">Open in Workbench</a>`;
+  d.classList.add("open"); d.setAttribute("aria-hidden", "false"); $("#scrim").hidden = false;
+  if (b.prod.color) initWheel(b);
+  const bindRange = (id, fn) => { const el = $("#" + id); if (el) el.addEventListener("input", () => { fn(+el.value); update(b); }); };
+  bindRange("c-b", v => { b.b = v / 100; b.on = true; $("#o-b").textContent = v + "%"; });
+  bindRange("c-k", v => { b.k = v; b.s = 0; b.on = true; $("#o-k").textContent = v + "K"; placeDot(b); });
+  bindRange("c-t", v => { $("#o-t").textContent = (v / 1000).toFixed(1) + " s"; });
+}
+function closeDrawer() {
+  const d = $("#drawer"); d.classList.remove("open"); d.setAttribute("aria-hidden", "true"); $("#scrim").hidden = true;
+  document.querySelectorAll(".tile").forEach(t => t.classList.remove("sel"));
+}
+function initWheel(b) {
+  const cv = $("#wheel"), ctx = cv.getContext("2d"), R = 240;
+  for (let a = 0; a < 360; a++) {
+    ctx.beginPath(); ctx.moveTo(R, R);
+    ctx.arc(R, R, R, (a - 90.6) * Math.PI / 180, (a - 89.4) * Math.PI / 180);
+    ctx.fillStyle = `hsl(${a},100%,50%)`; ctx.fill();
+  }
+  const g = ctx.createRadialGradient(R, R, 0, R, R, R);
+  g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(R, R, R, 0, Math.PI * 2); ctx.fill();
+  placeDot(b);
+  const set = e => {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    b.h = ((Math.atan2(y, x) * 180 / Math.PI + 90) + 360) % 360;
+    b.s = Math.min(1, Math.hypot(x, y) / (r.width / 2)); b.on = true;
+    placeDot(b); update(b);
+  };
+  let drag = false;
+  cv.addEventListener("pointerdown", e => { drag = true; cv.setPointerCapture(e.pointerId); set(e); });
+  cv.addEventListener("pointermove", e => drag && set(e));
+  cv.addEventListener("pointerup", () => drag = false);
+}
+function placeDot(b) {
+  const dot = $("#wheel-dot"); if (!dot) return;
+  const a = (b.h - 90) * Math.PI / 180, r = b.s * 120;
+  dot.style.left = 120 + Math.cos(a) * r + "px"; dot.style.top = 120 + Math.sin(a) * r + "px";
+  dot.style.background = css(rgbOf(b));
+}
+
+// ---------- updates ----------
+function update(b) {
+  const el = document.querySelector(`.tile[data-id="${b.id}"]`);
+  if (el) paintTile(el, b);
+  updateRoom(b.room); paintAmbient(); updateSummary();
+}
+function updateRoom(room) {
+  const sec = document.querySelector(`.room[data-room="${room}"]`); if (!sec) return;
+  const bs = BULBS.filter(b => b.room === room);
+  sec.querySelector(".count").textContent = `${bs.filter(b => b.on && b.online).length} of ${bs.length} on`;
+}
+function updateSummary() {
+  const s = $("#s-on"); if (!s) return;
+  const lit = BULBS.filter(b => b.on && b.online);
+  s.textContent = lit.length; $("#s-w").textContent = Math.round(lit.reduce((t, b) => t + 9 * b.b, 0)) + " W";
+}
+
+// ---------- routing ----------
+function route() {
+  const v = (location.hash || "#home").slice(1);
+  const view = VIEWS[v] ? v : "home";
+  document.querySelectorAll(".rail a").forEach(a => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  $("#main").innerHTML = `<div class="view">${VIEWS[view]()}</div>`;
+  closeDrawer();
+  if (view === "home") {
+    document.querySelectorAll(".tile").forEach(el => paintTile(el, BULBS.find(b => b.id === el.dataset.id)));
+    ROOMS.forEach(([r]) => updateRoom(r));
+  }
+  if (view === "workbench") { renderRows(); renderInspector(); $("#q").addEventListener("input", e => renderRows(e.target.value)); }
+  $("#main").scrollTop = 0;
+}
+window.addEventListener("hashchange", route);
+
+// ---------- events ----------
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-toggle],[data-open],[data-roomtoggle],[data-act],[data-white],[data-apply],[data-row],[data-fix],[data-filter]");
+  if (!t) { if (e.target.id === "scrim") closeDrawer(); return; }
+  const d = t.dataset;
+  if (d.toggle) { const b = BULBS.find(x => x.id === d.toggle); b.on = !b.on; update(b); }
+  else if (d.open) openDrawer(d.open);
+  else if (d.roomtoggle) {
+    const bs = BULBS.filter(b => b.room === d.roomtoggle && b.online), anyOn = bs.some(b => b.on);
+    bs.forEach(b => { b.on = !anyOn; update(b); });
+    toast(`${d.roomtoggle}: ${bs.length} lights ${anyOn ? "off" : "on"}`);
+  }
+  else if (d.white) { const b = BULBS.find(x => x.id === selected); b.k = +d.white; b.s = 0; b.on = true; const k = $("#c-k"); if (k) { k.value = b.k; $("#o-k").textContent = b.k + "K"; } placeDot(b); update(b); }
+  else if (d.apply) toast(`Applied ${d.apply} to ${d.n} lights with a 3 s fade`);
+  else if (d.row) { selected = d.row; renderRows($("#q").value); renderInspector(); }
+  else if (d.fix) {
+    const f = FINDINGS[+d.fix], row = $("#f" + d.fix);
+    if (f.fix) { row.classList.add("done"); t.textContent = "Fixed"; t.disabled = true; t.classList.remove("primary"); toast(`Done: ${f.action.toLowerCase()}`); }
+    else toast(`${f.action} would open a detail view in the app`);
+  }
+  else if (d.filter) {
+    document.querySelectorAll("[data-filter]").forEach(c => c.setAttribute("aria-pressed", c === t));
+    document.querySelectorAll(".finding").forEach(r => r.hidden = d.filter !== "All" && r.dataset.cat !== d.filter);
+  }
+  else if (d.act) {
+    const b = BULBS.find(x => x.id === selected);
+    ({
+      close: closeDrawer,
+      sync: () => toast("Synced 6 scenes with LIFX Cloud: 1 pushed, 0 pulled"),
+      capture: () => toast(`Captured ${BULBS.filter(x => x.on).length} lights as "Untitled scene"`),
+      rescan: () => toast(`Broadcast GetService: ${BULBS.filter(x => x.online).length} devices answered in 1.2 s`),
+      identify: () => { pushLog("tx", `→ ${b.ip.padEnd(14)} SetWaveform (103)       pulse ×3  57 B`); toast(`${b.label} is blinking`); },
+      rename: () => toast("Sends SetLabel (24) and updates LIFX Cloud"),
+      regroup: () => toast("Sends SetGroup (52) with the target group's ID"),
+      reboot: () => { $("#confirm").innerHTML = `<div class="confirm" style="margin-top:12px">Reboot ${esc(b.label)}? It will be dark for about 5 seconds. <button class="btn danger" data-act="reboot-yes">Reboot</button><button class="btn ghost" data-act="reboot-no">Cancel</button></div>`; },
+      "reboot-yes": () => { $("#confirm").innerHTML = ""; pushLog("tx", `→ ${b.ip.padEnd(14)} SetReboot (38)          seq ${seq}  36 B`); toast(`${b.label} is rebooting`); },
+      "reboot-no": () => { $("#confirm").innerHTML = ""; },
+      pause: () => { paused = !paused; t.textContent = paused ? "Resume" : "Pause"; },
+      send: () => exchange(b, $("#msg").value),
+    }[d.act] || (() => {}))();
+  }
+});
+document.addEventListener("input", e => {
+  const room = e.target.dataset && e.target.dataset.dim; if (!room) return;
+  BULBS.filter(b => b.room === room && b.online).forEach(b => { b.b = e.target.value / 100; b.on = true; update(b); });
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+
+paintAmbient();
+route();
+</script>

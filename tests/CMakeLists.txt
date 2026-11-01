@@ -1,0 +1,7 @@
+qt_add_executable(tst_packet tst_packet.cpp)
+target_link_libraries(tst_packet PRIVATE lumen_core Qt6::Test)
+add_test(NAME tst_packet COMMAND tst_packet)
+
+qt_add_executable(tst_lan tst_lan.cpp)
+target_link_libraries(tst_lan PRIVATE lumen_sim Qt6::Test)
+add_test(NAME tst_lan COMMAND tst_lan)

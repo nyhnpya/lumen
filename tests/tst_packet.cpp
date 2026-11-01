@@ -1,0 +1,84 @@
+#include "lifx/Messages.h"
+#include "lifx/Packet.h"
+
+#include <QtTest>
+
+using namespace lumen::lifx;
+
+class TestPacket : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    // The worked SetColor example from the LIFX LAN protocol documentation.
+    void setColorMatchesDocumentedBytes()
+    {
+        Header h;
+        h.type = +MessageType::LightSetColor;
+        const QByteArray bytes = encode(h, encodeSetColor({ 0x5555, 0xFFFF, 0xFFFF, 3500 }, 1024));
+
+        const QByteArray expected = QByteArray::fromHex(
+            "31000034" "00000000" "0000000000000000" "000000000000" "00" "00"
+            "0000000000000000" "6600" "0000"
+            "00" "5555" "FFFF" "FFFF" "AC0D" "00040000");
+        QCOMPARE(bytes.toHex(), expected.toHex());
+    }
+
+    void roundTripAddressedRequest()
+    {
+        Header h;
+        h.source = 0xCAFEBABE;
+        h.target = *serialFromString(QStringLiteral("d0:73:d5:12:4a:1f"));
+        h.resRequired = true;
+        h.sequence = 42;
+        h.type = +MessageType::GetLabel;
+
+        const auto packet = decode(encode(h));
+        QVERIFY(packet);
+        QCOMPARE(packet->header.size, quint16(kHeaderSize));
+        QVERIFY(!packet->header.tagged);
+        QCOMPARE(packet->header.source, 0xCAFEBABE);
+        QCOMPARE(serialToString(packet->header.target), QStringLiteral("d0:73:d5:12:4a:1f"));
+        QVERIFY(packet->header.resRequired);
+        QVERIFY(!packet->header.ackRequired);
+        QCOMPARE(packet->header.sequence, quint8(42));
+        QCOMPARE(packet->header.type, +MessageType::GetLabel);
+    }
+
+    void rejectsMalformed()
+    {
+        QVERIFY(!decode(QByteArray(10, '\0')));
+
+        QByteArray wrongSize = encode(Header{});
+        wrongSize.append('\0');
+        QVERIFY(!decode(wrongSize));
+    }
+
+    void decodesLightState()
+    {
+        QByteArray payload(52, '\0');
+        auto *p = reinterpret_cast<uchar *>(payload.data());
+        qToLittleEndian<quint16>(21845, p);
+        qToLittleEndian<quint16>(65535, p + 2);
+        qToLittleEndian<quint16>(32768, p + 4);
+        qToLittleEndian<quint16>(2700, p + 6);
+        qToLittleEndian<quint16>(65535, p + 10);
+        memcpy(payload.data() + 12, "Floor Lamp", 10);
+
+        const auto s = decodeLightState(payload);
+        QVERIFY(s);
+        QCOMPARE(s->color, (Hsbk{ 21845, 65535, 32768, 2700 }));
+        QVERIFY(s->powered);
+        QCOMPARE(s->label, QStringLiteral("Floor Lamp"));
+    }
+
+    void labelIsPaddedAndTruncated()
+    {
+        QCOMPARE(encodeLabel(QStringLiteral("Desk")).size(), 32);
+        QCOMPARE(*decodeLabel(encodeLabel(QStringLiteral("Desk"))), QStringLiteral("Desk"));
+        QCOMPARE(decodeLabel(encodeLabel(QString(40, QLatin1Char('x'))))->size(), 32);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestPacket)
+#include "tst_packet.moc"

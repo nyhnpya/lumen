@@ -1,0 +1,96 @@
+#pragma once
+
+#include "lifx/LanClient.h"
+#include "lifx/Messages.h"
+#include "lifx/Products.h"
+
+#include <QDateTime>
+#include <QObject>
+
+namespace lumen {
+
+// Everything Lumen knows about one LIFX device, as QML-readable properties.
+// Only DeviceManager writes to it.
+class Device : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString serial READ serialString CONSTANT)
+    Q_PROPERTY(QString address READ address NOTIFY changed)
+    Q_PROPERTY(QString label READ label NOTIFY changed)
+    Q_PROPERTY(bool online READ online NOTIFY changed)
+    Q_PROPERTY(bool powered READ powered NOTIFY changed)
+    Q_PROPERTY(double hue READ hue NOTIFY changed)               // degrees, 0-360
+    Q_PROPERTY(double saturation READ saturation NOTIFY changed) // 0-1
+    Q_PROPERTY(double brightness READ brightness NOTIFY changed) // 0-1
+    Q_PROPERTY(int kelvin READ kelvin NOTIFY changed)
+    Q_PROPERTY(QString color READ color NOTIFY changed)          // display colour, "#rrggbb"
+    Q_PROPERTY(QString productName READ productName NOTIFY changed)
+    Q_PROPERTY(int productId READ productId NOTIFY changed)
+    Q_PROPERTY(bool supportsColor READ supportsColor NOTIFY changed)
+    Q_PROPERTY(int kelvinMin READ kelvinMin NOTIFY changed)
+    Q_PROPERTY(int kelvinMax READ kelvinMax NOTIFY changed)
+    Q_PROPERTY(QString firmware READ firmware NOTIFY changed)
+    Q_PROPERTY(QString group READ group NOTIFY changed)
+    Q_PROPERTY(QString groupId READ groupId NOTIFY changed)
+    Q_PROPERTY(QString location READ location NOTIFY changed)
+    Q_PROPERTY(QString locationId READ locationId NOTIFY changed)
+    Q_PROPERTY(int rssi READ rssi NOTIFY changed)                // dBm, 0 until known
+    Q_PROPERTY(QDateTime lastSeen READ lastSeen NOTIFY changed)
+
+public:
+    Device(const lifx::Serial &serial, const lifx::Endpoint &endpoint, QObject *parent = nullptr);
+
+    const lifx::Serial &serial() const { return m_serial; }
+    QString serialString() const { return lifx::serialToString(m_serial); }
+    const lifx::Endpoint &endpoint() const { return m_endpoint; }
+    QString address() const { return m_endpoint.address.toString(); }
+
+    QString label() const { return m_label; }
+    bool online() const { return m_online; }
+    bool powered() const { return m_powered; }
+    const lifx::Hsbk &hsbk() const { return m_color; }
+    double hue() const { return m_color.hue / 65535.0 * 360.0; }
+    double saturation() const { return m_color.saturation / 65535.0; }
+    double brightness() const { return m_color.brightness / 65535.0; }
+    int kelvin() const { return m_color.kelvin; }
+    QString color() const;
+    const lifx::Product &product() const { return m_product; }
+    QString productName() const { return m_product.name; }
+    int productId() const { return static_cast<int>(m_product.pid); }
+    bool supportsColor() const { return m_product.color; }
+    int kelvinMin() const { return m_product.kelvinMin; }
+    int kelvinMax() const { return m_product.kelvinMax; }
+    QString firmware() const { return m_firmware; }
+    QString group() const { return m_group.label; }
+    QString groupId() const { return QString::fromLatin1(m_group.id.toHex()); }
+    QString location() const { return m_location.label; }
+    QString locationId() const { return QString::fromLatin1(m_location.id.toHex()); }
+    int rssi() const { return m_rssi; }
+    QDateTime lastSeen() const { return m_lastSeen; }
+
+signals:
+    void changed();
+
+private:
+    friend class DeviceManager;
+
+    lifx::Serial m_serial;
+    lifx::Endpoint m_endpoint;
+    QString m_label;
+    bool m_online = true;
+    bool m_powered = false;
+    lifx::Hsbk m_color;
+    lifx::Product m_product;
+    QString m_firmware;
+    lifx::Membership m_group;
+    lifx::Membership m_location;
+    int m_rssi = 0;
+    QDateTime m_lastSeen;
+
+    // Polling bookkeeping, owned by DeviceManager.
+    qint64 m_lastPolled = 0;
+    qint64 m_lastWifiPoll = 0;
+    int m_missedPolls = 0;
+};
+
+} // namespace lumen

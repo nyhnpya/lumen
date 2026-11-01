@@ -1,0 +1,183 @@
+#include "FakeBulb.h"
+#include "devices/DeviceListModel.h"
+#include "devices/DeviceManager.h"
+#include "lifx/Color.h"
+#include "lifx/Discovery.h"
+#include "lifx/LanClient.h"
+
+#include <QtTest>
+
+#include <memory>
+
+using namespace lumen;
+using namespace lumen::lifx;
+
+// End-to-end tests of the LAN stack against simulated bulbs on localhost.
+class TestLan : public QObject
+{
+    Q_OBJECT
+
+    struct Rig
+    {
+        LanClient client;
+        Discovery discovery{ &client };
+        DeviceManager manager{ &client, &discovery };
+        QList<std::shared_ptr<sim::FakeBulb>> bulbs;
+
+        explicit Rig(int count)
+        {
+            QVERIFY(client.bind());
+            discovery.setBroadcastEnabled(false);   // keep tests off the real network
+            for (int i = 0; i < count; ++i) {
+                auto bulb = std::make_shared<sim::FakeBulb>(Serial{ 0xd0, 0x73, 0xd5, 0, 0, quint8(i + 1) });
+                QVERIFY(bulb->bind());
+                bulb->state().label = QStringLiteral("Bulb %1").arg(i + 1);
+                bulb->state().group = { QByteArray(16, char(i % 2 + 1)), i % 2 ? QStringLiteral("Office") : QStringLiteral("Kitchen"), 0 };
+                discovery.addScanTarget(bulb->endpoint());
+                bulbs << bulb;
+            }
+        }
+    };
+
+    static LanClient::Request lightGet(const sim::FakeBulb &bulb)
+    {
+        LanClient::Request r;
+        r.target = bulb.serial();
+        r.endpoint = bulb.endpoint();
+        r.type = +MessageType::LightGet;
+        return r;
+    }
+
+private slots:
+    void discoversAndFillsInDetails()
+    {
+        Rig rig(3);
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.count(), 3);
+
+        Device *d = rig.manager.find(QStringLiteral("d0:73:d5:00:00:02"));
+        QVERIFY(d);
+        QTRY_COMPARE(d->label(), QStringLiteral("Bulb 2"));
+        QTRY_COMPARE(d->group(), QStringLiteral("Office"));
+        QTRY_VERIFY(d->product().known);
+        QVERIFY(d->supportsColor());
+        QTRY_COMPARE(d->firmware(), QStringLiteral("3.90"));
+        QTRY_COMPARE(d->rssi(), -58);
+    }
+
+    void modelSortsByGroupThenLabel()
+    {
+        Rig rig(4);
+        DeviceListModel model(&rig.manager);
+        rig.discovery.start();
+        QTRY_COMPARE(model.count(), 4);
+        QTRY_COMPARE(model.index(3).data(DeviceListModel::GroupRole).toString(), QStringLiteral("Office"));
+
+        const QStringList expected{ "Bulb 1", "Bulb 3", "Bulb 2", "Bulb 4" };   // Kitchen, then Office
+        QTRY_COMPARE([&] {
+            QStringList labels;
+            for (int i = 0; i < model.rowCount(); ++i)
+                labels << model.index(i).data(DeviceListModel::LabelRole).toString();
+            return labels;
+        }(), expected);
+    }
+
+    void controlReachesTheBulb()
+    {
+        Rig rig(1);
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.count(), 1);
+        const QString serial = rig.manager.devices().first()->serialString();
+
+        rig.manager.setPower(serial, false);
+        QTRY_VERIFY(!rig.bulbs.first()->state().powered);
+
+        rig.manager.setColor(serial, 120, 1.0, 0.5, 3500);
+        QTRY_COMPARE(rig.bulbs.first()->state().color.hue, quint16(21845));
+        QCOMPARE(rig.bulbs.first()->state().color.brightness, quint16(32768));
+
+        rig.manager.setLabel(serial, QStringLiteral("Renamed"));
+        QTRY_COMPARE(rig.manager.devices().first()->label(), QStringLiteral("Renamed"));
+    }
+
+    void pacesMessagesToOneDevice()
+    {
+        Rig rig(1);
+        rig.client.setMinInterval(50);
+        for (int i = 0; i < 10; ++i)
+            rig.client.send(lightGet(*rig.bulbs.first()));
+
+        QTRY_COMPARE(rig.bulbs.first()->arrivals().size(), 10);
+        const auto &t = rig.bulbs.first()->arrivals();
+        QVERIFY2(t.last() - t.first() >= 9 * 50 - 20,
+                 qPrintable(QStringLiteral("10 messages arrived within %1 ms").arg(t.last() - t.first())));
+    }
+
+    void retriesThroughPacketLoss()
+    {
+        Rig rig(1);
+        rig.bulbs.first()->dropNext(2);
+        bool replied = false;
+        auto r = lightGet(*rig.bulbs.first());
+        r.timeoutMs = 50;
+        r.retries = 3;
+        r.onReply = [&](const Packet &p) { replied = p.header.type == +MessageType::LightState; };
+        rig.client.send(r);
+        QTRY_VERIFY(replied);
+        QCOMPARE(rig.bulbs.first()->arrivals().size(), 3);
+        QCOMPARE(rig.client.pendingCount(), 0);
+    }
+
+    void failsAfterRetriesRunOut()
+    {
+        Rig rig(1);
+        rig.bulbs.first()->setOffline(true);
+        bool failed = false;
+        auto r = lightGet(*rig.bulbs.first());
+        r.timeoutMs = 30;
+        r.retries = 2;
+        r.onReply = [](const Packet &) { QFAIL("offline bulb replied"); };
+        r.onFailure = [&] { failed = true; };
+        rig.client.send(r);
+        QTRY_VERIFY(failed);
+        QCOMPARE(rig.bulbs.first()->arrivals().size(), 3);
+    }
+
+    void tracksOfflineAndRecovery()
+    {
+        Rig rig(1);
+        rig.manager.setPollInterval(100);
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.count(), 1);
+        Device *d = rig.manager.devices().first();
+        QTRY_VERIFY(!d->label().isEmpty());
+
+        rig.bulbs.first()->setOffline(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!d->online(), 8000);
+
+        rig.bulbs.first()->setOffline(false);
+        QTRY_VERIFY_WITH_TIMEOUT(d->online(), 8000);
+    }
+
+    void parsesScanTargets()
+    {
+        QCOMPARE(Discovery::parseScanTarget(QStringLiteral("10.0.4.20")).size(), 1);
+        QCOMPARE(Discovery::parseScanTarget(QStringLiteral("10.0.4.20")).first().port, kDefaultPort);
+        QCOMPARE(Discovery::parseScanTarget(QStringLiteral("127.0.0.1:56701-56720")).size(), 20);
+        QVERIFY(Discovery::parseScanTarget(QStringLiteral("not-an-ip")).isEmpty());
+        QVERIFY(Discovery::parseScanTarget(QStringLiteral("127.0.0.1:9-3")).isEmpty());
+    }
+
+    void displayColors()
+    {
+        QCOMPARE(displayColor({ 0, 65535, 65535, 3500 }), QStringLiteral("#ff0000"));
+        QCOMPARE(displayColor({ 21845, 65535, 65535, 3500 }), QStringLiteral("#00ff00"));
+        // Unsaturated colours follow the white point: 2700K is amber, 9000K leans blue.
+        const QString warm = displayColor({ 0, 0, 65535, 2700 }), cool = displayColor({ 0, 0, 65535, 9000 });
+        QVERIFY2(warm.startsWith(QLatin1String("#ff")) && warm.mid(5, 2).toInt(nullptr, 16) < 0x80, qPrintable(warm));
+        QVERIFY2(cool.endsWith(QLatin1String("ff")) && cool.mid(1, 2).toInt(nullptr, 16) < 0xf0, qPrintable(cool));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestLan)
+#include "tst_lan.moc"
