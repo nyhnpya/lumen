@@ -12,6 +12,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSslCipher>
+#include <QSslConfiguration>
+#include <QSslSocket>
 #include <QStandardPaths>
 #include <QDateTime>
 #include <QThread>
@@ -201,20 +204,109 @@ void SetupSession::sendWifi(const QString &ssid, const QString &password, int se
     m_groupLabel = groupLabel;
     setState(State::Sending, tr("Sending the details of “%1”…").arg(ssid));
 
-    LanClient::Request request;
-    request.target = light->serial();
-    request.endpoint = light->endpoint();
-    request.type = +MessageType::SetAccessPoint;
-    request.payload = payload;
-    request.await = LanClient::Await::Ack;
-    request.timeoutMs = m_config ? m_config->value(Config::ReplyTimeoutMs) : 250;
-    request.retries = m_config ? m_config->value(Config::SetAckRetries) : 2;
-    request.onReply = [this](const Packet &) { note(tr("The light acknowledged.")); watchDeparture(); };
-    request.onFailure = [this] {
-        note(tr("No acknowledgement. It may have switched networks already."));
+    static const QHash<int, QString> securityNames{ { 1, QStringLiteral("open") }, { 4, QStringLiteral("WPA (AES)") },
+                                                    { 5, QStringLiteral("WPA2 (AES)") }, { 7, QStringLiteral("WPA2/WPA mixed") } };
+    note(tr("Network “%1”, security %2, password %3 characters.")
+             .arg(ssid, securityNames.value(security, QString::number(security))).arg(password.size()));
+
+    Header header;
+    header.source = m_client->source();
+    header.target = light->serial();
+    header.type = +MessageType::SetAccessPoint;
+    header.ackRequired = true;
+    header.sequence = 1;
+    sendOverTls(encode(header, payload), false);
+}
+
+void SetupSession::sendOverTls(const QByteArray &message, bool legacy)
+{
+    if (m_tls) {
+        m_tls->disconnect(this);
+        m_tls->abort();
+        m_tls->deleteLater();
+    }
+    m_tls = new QSslSocket(this);
+    m_tlsReceived.clear();
+    m_tlsSent = false;
+
+    // The light presents a self-signed certificate; there is nothing to verify it against.
+    QSslConfiguration tls = QSslConfiguration::defaultConfiguration();
+    tls.setPeerVerifyMode(QSslSocket::VerifyNone);
+    if (legacy) {
+QT_WARNING_PUSH
+QT_WARNING_DISABLE_DEPRECATED
+        tls.setProtocol(QSsl::TlsV1_0);
+QT_WARNING_POP
+        tls.setCiphers({ QSslCipher(QStringLiteral("AES256-SHA")) });
+    } else {
+        tls.setProtocol(QSsl::TlsV1_2OrLater);
+    }
+    m_tls->setSslConfiguration(tls);
+
+    const QString how = legacy ? tr("legacy TLS 1.0") : tr("TLS 1.2+");
+    note(tr("Opening an encrypted connection (%1) to %2:%3…").arg(how, m_setupAddress.toString()).arg(kDefaultPort));
+
+    const auto proceed = [this](const QString &line) {
+        m_tlsTimer.stop();
+        note(line);
+        if (m_tls)
+            m_tls->disconnectFromHost();
         watchDeparture();
     };
-    m_client->send(std::move(request));
+
+    connect(m_tls, &QSslSocket::encrypted, this, [this, message] {
+        note(tr("Encrypted (%1, %2). Sending the details.")
+                 .arg(m_tls->sessionProtocol() == QSsl::TlsV1_3 ? QStringLiteral("TLS 1.3")
+                      : m_tls->sessionProtocol() == QSsl::TlsV1_2 ? QStringLiteral("TLS 1.2") : QStringLiteral("TLS 1.0/1.1"),
+                      m_tls->sessionCipher().name()));
+        m_tls->write(message);
+        m_tlsSent = true;
+        note(tr("  → SetAccessPoint (305) over TLS, %1 B").arg(message.size()));
+        m_tlsTimer.start(5000);   // wait a little for a reply; none is fine, the light may just switch
+    });
+    connect(m_tls, &QSslSocket::readyRead, this, [this, proceed] {
+        m_tlsReceived += m_tls->readAll();
+        while (m_tlsReceived.size() >= 2) {
+            const int size = quint8(m_tlsReceived[0]) | quint8(m_tlsReceived[1]) << 8;
+            if (size < kHeaderSize || m_tlsReceived.size() < size)
+                break;
+            const auto packet = decode(m_tlsReceived.left(size));
+            m_tlsReceived.remove(0, size);
+            if (packet) {
+                proceed(tr("  ← %1 over TLS. The light took the details.").arg(messageName(packet->header.type)));
+                return;
+            }
+        }
+    });
+    connect(m_tls, &QSslSocket::errorOccurred, this, [this, message, legacy, how, proceed](QAbstractSocket::SocketError) {
+        if (m_tlsSent) {
+            // Closing the connection is one way the light says it's switching networks.
+            proceed(tr("The light closed the encrypted connection (%1).").arg(m_tls->errorString()));
+            return;
+        }
+        m_tlsTimer.stop();
+        const QString error = m_tls->errorString();
+        if (!legacy) {
+            note(tr("%1 didn't work: %2").arg(how, error));
+            sendOverTls(message, true);
+            return;
+        }
+        fail(tr("Couldn't open an encrypted connection to the light (%1). It may not support setup this way.").arg(error), true);
+    });
+    QObject::disconnect(&m_tlsTimer, nullptr, this, nullptr);
+    m_tlsTimer.setSingleShot(true);
+    connect(&m_tlsTimer, &QTimer::timeout, this, [this, message, legacy, how, proceed] {
+        if (m_tlsSent) {
+            proceed(tr("No reply over TLS; watching whether the light switches anyway."));
+        } else if (!legacy) {
+            note(tr("%1 timed out.").arg(how));
+            sendOverTls(message, true);
+        } else {
+            fail(tr("The light didn't answer an encrypted connection. It may not support setup this way."), true);
+        }
+    });
+    m_tlsTimer.start(8000);   // connect and handshake
+    m_tls->connectToHostEncrypted(m_setupAddress.toString(), kDefaultPort);
 }
 
 void SetupSession::fetchSavedPassword(const QString &ssid)
@@ -358,7 +450,11 @@ void SetupSession::fail(const QString &message, bool goHome)
     m_targetPassword.clear();
     if (goHome && !m_homeNetwork.isEmpty() && WifiLink::currentNetwork() != m_homeNetwork) {
         note(message);
-        returnHome([this, message] { setState(State::Failed, message); });
+        returnHome([this, message] {
+            m_state = State::Failed;   // already noted above
+            m_message = message;
+            emit changed();
+        });
         return;
     }
     m_rescan.stop();

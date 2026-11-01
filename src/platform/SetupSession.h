@@ -10,6 +10,8 @@
 
 #include <functional>
 
+class QSslSocket;
+
 namespace lumen {
 
 class Config;
@@ -88,6 +90,9 @@ private:
     bool concernsLight(const lifx::Serial &target) const;
     void finishSetup();
     void watchDeparture();
+    // SetAccessPoint only counts over TLS to the light (port 56700); over UDP it's acknowledged
+    // and ignored. Tries TLS 1.2+, then legacy TLS 1.0 for older firmware.
+    void sendOverTls(const QByteArray &message, bool legacy);
     void goHomeAndWait();
     // Runs `work` on a worker thread and `done` back on this thread, unless this object is gone.
     void offThread(std::function<QString()> work, std::function<void(const QString &error)> done);
@@ -107,6 +112,10 @@ private:
     QStringList m_log;
     QTimer m_rescan;                  // GetService while looking for the light
     QTimer m_deadline;
+    QSslSocket *m_tls = nullptr;
+    QByteArray m_tlsReceived;
+    bool m_tlsSent = false;
+    QTimer m_tlsTimer;
     QTimer m_watch;                   // LightGet on the setup network while waiting for the light to leave
     int m_watchMisses = 0;
 };
