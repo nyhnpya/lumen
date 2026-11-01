@@ -13,13 +13,13 @@ Panel {
 
     readonly property var columns: [
         { title: "Label", width: 0 },        // takes the rest
-        { title: "Room", width: 110 },
-        { title: "Product", width: 150 },
+        { title: "Room", width: 100 },
+        { title: "Product", width: 140 },
         { title: "FW", width: 58 },
-        { title: "IP", width: 112 },
+        { title: "Network", width: 160 },
         { title: "Signal", width: 96 },
     ]
-    readonly property int fixedWidth: 526            // all but Label
+    readonly property int fixedWidth: 554            // all but Label
     readonly property int minimumWidth: fixedWidth + 150
 
     Column {
@@ -40,7 +40,7 @@ Panel {
             LumenField {
                 id: filter
                 Layout.preferredWidth: 220
-                placeholderText: "Filter by label, room, IP, MAC"
+                placeholderText: "Filter by label, room, network, IP, MAC"
                 Accessible.name: "Filter devices"
             }
         }
@@ -88,13 +88,13 @@ Panel {
                         required property var device
                         readonly property bool matches: {
                             const q = filter.text.trim().toLowerCase()
-                            return !q || [device.label, device.group, device.address, device.serial, device.productName]
+                            return !q || [device.label, device.group, device.address, device.serial, device.productName, App.network(device)]
                                 .join(" ").toLowerCase().includes(q)
                         }
                         readonly property bool lit: device.online && device.powered
                         visible: matches
                         width: rows.width
-                        height: matches ? 40 : 0
+                        height: matches ? 48 : 0
                         color: table.selected === device ? Theme.alpha(Theme.accent, 0.08)
                              : hover.containsMouse ? Qt.rgba(1, 1, 1, 0.03) : "transparent"
 
@@ -108,9 +108,10 @@ Panel {
 
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
+                            // Label, with the IP (or "no reply") underneath.
                             Item {
                                 width: rows.width - table.fixedWidth
-                                height: 40
+                                height: 48
                                 Rectangle {
                                     id: dot
                                     x: 10
@@ -118,16 +119,31 @@ Panel {
                                     width: 10; height: 10; radius: 5
                                     color: row.lit ? row.device.color : Theme.unlit
                                 }
-                                Cell {
+                                Column {
                                     anchors.left: dot.right
                                     anchors.leftMargin: 8
                                     anchors.right: parent.right
-                                    text: row.device.label || row.device.serial
-                                    color: Theme.text
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    Text {
+                                        width: parent.width
+                                        elide: Text.ElideRight
+                                        text: row.device.label || row.device.serial
+                                        color: Theme.text
+                                        font.family: Theme.fontBody
+                                        font.pixelSize: Theme.sizeSmall
+                                    }
+                                    Text {
+                                        width: parent.width
+                                        elide: Text.ElideRight
+                                        text: row.device.online ? row.device.address : "no reply"
+                                        color: row.device.online ? Theme.faint : Theme.crit
+                                        font.family: Theme.fontMono
+                                        font.pixelSize: 11
+                                    }
                                 }
                             }
-                            Cell { width: 110; text: row.device.group || "—" }
-                            Cell { width: 150; text: row.device.productName || "—" }
+                            Cell { width: 100; text: row.device.group || "—" }
+                            Cell { width: 140; text: row.device.productName || "—" }
                             Cell {
                                 width: 58
                                 mono: true
@@ -138,14 +154,13 @@ Panel {
                                 MouseArea { id: fwHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
                             }
                             Cell {
-                                width: 112
-                                mono: true
-                                text: row.device.online ? row.device.address : "no reply"
-                                color: row.device.online ? Theme.muted : Theme.crit
+                                width: 160
+                                text: App.network(row.device) || "—"
+                                color: Theme.muted
                             }
                             Item {
                                 width: 96
-                                height: 40
+                                height: 48
                                 SignalBars {
                                     x: 10
                                     anchors.verticalCenter: parent.verticalCenter
@@ -163,7 +178,7 @@ Panel {
 
     component Cell: Text {
         property bool mono: false
-        height: 40
+        height: 48
         leftPadding: 10
         rightPadding: 6
         verticalAlignment: Text.AlignVCenter

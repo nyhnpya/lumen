@@ -13,6 +13,7 @@ qt_add_library(lumen_core STATIC
     devices/RoomListModel.h devices/RoomListModel.cpp
     devices/Qos.h
     Config.h Config.cpp
+    integrations/AttGateway.h integrations/AttGateway.cpp
 )
 
 # Official catalog from github.com/LIFX/products; refresh it by re-downloading products.json.

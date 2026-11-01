@@ -111,6 +111,7 @@ Panel {
                     ["Power", (inspector.d.powered ? "On" : "Off") + (inspector.d.powerPending ? " → " + (inspector.d.targetPowered ? "on" : "off") + " pending" : "")],
                     ["Serial / MAC", inspector.d.serial],
                     ["IP / port", inspector.d.address + ":" + inspector.d.port],
+                    ["Network", App.network(inspector.d) || "—"],
                     ["Host firmware", (inspector.d.firmware || "—")
                         + (inspector.d.firmwareBuild && !isNaN(inspector.d.firmwareBuild) ? " (build " + Qt.formatDate(inspector.d.firmwareBuild, "yyyy-MM-dd") + ")" : "")
                         + (inspector.d.firmwareBehind ? " · " + inspector.d.newestFirmware + " seen here" : "")],

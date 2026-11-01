@@ -4,6 +4,7 @@
 #include "devices/RoomListModel.h"
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
+#include "integrations/AttGateway.h"
 #include "lifx/PacketLog.h"
 #include "WifiScanner.h"
 
@@ -33,8 +34,11 @@ int main(int argc, char *argv[])
     QCommandLineOption screenshot(QStringLiteral("screenshot"),
                                   QStringLiteral("Development: save the window to this PNG after 4 s, then quit."),
                                   QStringLiteral("file"));
+    QCommandLineOption screenshotDelay(QStringLiteral("screenshot-delay"),
+                                       QStringLiteral("Development: wait this long before the screenshot."),
+                                       QStringLiteral("ms"), QStringLiteral("4000"));
     QCommandLineOption size(QStringLiteral("size"), QStringLiteral("Window size, WxH."), QStringLiteral("WxH"));
-    parser.addOptions({ scan, noBroadcast, section, screenshot, size });
+    parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size });
     parser.process(app);
 
     lumen::lifx::LanClient client;
@@ -54,6 +58,7 @@ int main(int argc, char *argv[])
     lumen::RoomListModel rooms(&manager);
     lumen::lifx::PacketLog packetLog(&client, &config);
     lumen::WifiScanner wifi(&manager, &config);
+    lumen::AttGateway gateway(&config, true);
 
     // The mockup's typefaces, bundled so every platform looks the same.
     for (QDirIterator it(QStringLiteral(":/lumen/fonts"), { QStringLiteral("*.ttf") }); it.hasNext();) {
@@ -73,6 +78,7 @@ int main(int argc, char *argv[])
         backends->setProperty("packetLog", QVariant::fromValue(&packetLog));
         backends->setProperty("discovery", QVariant::fromValue(&discovery));
         backends->setProperty("wifi", QVariant::fromValue(&wifi));
+        backends->setProperty("gateway", QVariant::fromValue(&gateway));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
@@ -85,7 +91,7 @@ int main(int argc, char *argv[])
     engine.loadFromModule("LumenApp", "Main");
 
     if (parser.isSet(screenshot)) {
-        QTimer::singleShot(4000, &app, [&] {
+        QTimer::singleShot(parser.value(screenshotDelay).toInt(), &app, [&] {
             auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
             const QImage image = window ? window->grabWindow() : QImage();
             if (!image.save(parser.value(screenshot)))

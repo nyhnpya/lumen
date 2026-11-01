@@ -10,6 +10,10 @@ QtObject {
     property var packetLog   // PacketLog: every message sent and received, for the Workbench
     property var discovery   // Discovery: broadcast scans and subnet sweeps
     property var wifi        // WifiScanner: setup networks of lights not yet on Wi-Fi
+    property var gateway     // AttGateway: which network each light reaches the gateway through
+
+    // How a device is connected, from the gateway; "" when unknown.
+    function network(d) { return gateway ? (gateway.revision, gateway.describe(d.address, d.serial)) : "" }
 
     // One-line state for a device, as shown under its name.
     function describe(d) {

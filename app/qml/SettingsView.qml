@@ -64,6 +64,94 @@ Flickable {
             }
         }
 
+        // AT&T gateway: which network each light is on.
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 10
+
+            Text {
+                text: "AT&T gateway"
+                color: Theme.text
+                font.family: Theme.fontDisplay
+                font.pixelSize: Theme.sizeH2
+                font.weight: Font.DemiBold
+            }
+            Panel {
+                Layout.fillWidth: true
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 14
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: "Lumen reads the gateway's Device List page to show which network each light is on. The "
+                              + "gateway can't see past its own Ethernet ports, so name each port after what's plugged "
+                              + "into it, e.g. your Deco's network."
+                        color: Theme.muted
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Text {
+                            Layout.preferredWidth: 120
+                            text: "Address"
+                            color: Theme.text
+                            font.family: Theme.fontBody
+                            font.pixelSize: Theme.sizeBody
+                            font.weight: Font.DemiBold
+                        }
+                        LumenField {
+                            Layout.fillWidth: true
+                            text: App.gateway.address
+                            placeholderText: "192.168.1.254"
+                            onEditingFinished: App.gateway.address = text
+                            Accessible.name: "Gateway address"
+                        }
+                        LumenButton {
+                            text: App.gateway.reading ? "Reading…" : "Read now"
+                            enabled: !App.gateway.reading && App.gateway.address !== ""
+                            onClicked: App.gateway.refresh()
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: App.gateway.error
+                              || (isNaN(App.gateway.lastRead) || !App.gateway.lastRead ? "Not read yet."
+                                  : "Last read " + Qt.formatTime(App.gateway.lastRead, "h:mm:ss ap") + ".")
+                        color: App.gateway.error ? Theme.crit : Theme.faint
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+                    Repeater {
+                        model: App.gateway.ports
+                        delegate: RowLayout {
+                            required property string modelData
+                            Layout.fillWidth: true
+                            spacing: 10
+                            Text {
+                                Layout.preferredWidth: 120
+                                text: "Port " + modelData
+                                color: Theme.text
+                                font.family: Theme.fontBody
+                                font.pixelSize: Theme.sizeBody
+                                font.weight: Font.DemiBold
+                            }
+                            LumenField {
+                                Layout.fillWidth: true
+                                text: (App.gateway.revision, App.gateway.portName(modelData))
+                                placeholderText: "What's plugged in here, e.g. LivingRoom (Deco)"
+                                onEditingFinished: App.gateway.setPortName(modelData, text)
+                                Accessible.name: "Name for port " + modelData
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Repeater {
             model: view.groups
             delegate: ColumnLayout {

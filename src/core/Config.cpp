@@ -30,6 +30,10 @@ constexpr std::array<Config::Field, Config::KeyCount> kFields{ {
     { "wifiScanIntervalMs", "Finding lights", "Scan Wi-Fi for new lights every", "ms", 0, 3'600'000, 30'000, 0,
       "New and reset lights broadcast their own setup Wi-Fi network. 0 scans only when you ask; a scan can "
       "briefly slow this computer's Wi-Fi." },
+    { "gatewayRefreshMs", "Finding lights", "Read the AT&T gateway every", "ms", 0, 3'600'000, 5'000, 60'000,
+      "How often Lumen reads the gateway's device list to show which network each light is on. 0 turns it off." },
+    { "gatewayTimeoutMs", "Finding lights", "Gateway read timeout", "ms", 2'000, 120'000, 1'000, 30'000,
+      "How long to wait for the gateway's device list. AT&T gateways can take over 10 seconds to produce it." },
 
     { "reliableDeadlineMs", "Delivery", "Reliable deadline", "ms", 1'000, 60'000, 500, 10'000,
       "How long a change keeps being re-sent until the light reports it. After this the light shows a failure." },

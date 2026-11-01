@@ -27,6 +27,8 @@ public:
         SweepHostsPerSecond,
         SweepMaxHosts,
         WifiScanIntervalMs,
+        GatewayRefreshMs,
+        GatewayTimeoutMs,
         // Delivery
         ReliableDeadlineMs,
         ReplyTimeoutMs,

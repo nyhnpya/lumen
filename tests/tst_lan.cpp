@@ -7,6 +7,7 @@
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
 #include "lifx/PacketLog.h"
+#include "integrations/AttGateway.h"
 
 #include <QtTest>
 
@@ -523,6 +524,48 @@ private slots:
         QVERIFY(!WifiScanner::parseSetupNetwork(QStringLiteral("Home WiFi")));
         QVERIFY(!WifiScanner::parseSetupNetwork(QStringLiteral("LIFX Guest")));   // no MAC suffix
         QVERIFY(!WifiScanner::parseSetupNetwork(QStringLiteral("MyLIFX 3A1F2B")));
+    }
+
+    void readsGatewayDeviceList()
+    {
+        // The shape of an AT&T BGW device list, with made-up devices.
+        const QString page = QStringLiteral(R"(<html><body><table>
+            <tr><th>MAC Address</th><td>d0:73:d5:31:6f:af</td></tr>
+            <tr><th>IPv4 Address / Name</th><td>192.168.1.141 / LIFX-Mini-316FAE</td></tr>
+            <tr><th>Status</th><td>on</td></tr>
+            <tr><th>Connection Type</th><td>Wi-Fi 2.4 GHz<br>Type: Home<br>Name: HomeNet</td></tr>
+            <tr><th>Name</th><td>ignored IPv6 row</td></tr>
+            </table><table>
+            <tr><th>MAC Address</th><td>d0:73:d5:65:0:d0</td></tr>
+            <tr><th>IPv4 Address / Name</th><td>192.168.1.180 / LIFX-Color-6500CF</td></tr>
+            <tr><th>Status</th><td>off</td></tr>
+            <tr><th>Connection Type</th><td>Ethernet LAN-4</td></tr>
+            </table><table>
+            <tr><th>MAC Address</th><td>aa:bb:cc:dd:ee:ff</td></tr>
+            <tr><th>IPv4 Address / Name</th><td>192.168.1.50 / laptop</td></tr>
+            <tr><th>Connection Type</th><td>Wi-Fi 5 GHz Radio-2 Type: Home Name: HomeNet</td></tr>
+            </table></body></html>)");
+
+        const auto clients = AttGateway::parseDeviceList(page);
+        QCOMPARE(clients.size(), 3);
+        QCOMPARE(clients[0].ip, QStringLiteral("192.168.1.141"));
+        QCOMPARE(clients[0].connection.network, QStringLiteral("HomeNet"));
+        QCOMPARE(clients[0].connection.band, QStringLiteral("2.4 GHz"));
+        QCOMPARE(clients[1].mac, QStringLiteral("d0:73:d5:65:00:d0"));   // zero-padded
+        QCOMPARE(clients[1].connection.port, QStringLiteral("LAN-4"));
+        QVERIFY(!clients[1].active);
+        QCOMPARE(clients[2].connection.band, QStringLiteral("5 GHz"));
+
+        AttGateway gateway(nullptr);
+        gateway.load(page);
+        QCOMPARE(gateway.ports(), QStringList{ QStringLiteral("LAN-4") });   // only ports with LIFX lights
+        // By IP; and by MAC, where the Wi-Fi MAC is the serial + 1.
+        QCOMPARE(gateway.describe(QStringLiteral("192.168.1.141"), {}), QStringLiteral("HomeNet · 2.4 GHz"));
+        QCOMPARE(gateway.describe({}, QStringLiteral("d0:73:d5:31:6f:ae")), QStringLiteral("HomeNet · 2.4 GHz"));
+        QCOMPARE(gateway.describe(QStringLiteral("192.168.1.180"), {}), QStringLiteral("Port LAN-4"));
+        gateway.setPortName(QStringLiteral("LAN-4"), QStringLiteral("LivingRoom (Deco)"));
+        QCOMPARE(gateway.describe(QStringLiteral("192.168.1.180"), {}), QStringLiteral("LivingRoom (Deco) · LAN-4"));
+        QVERIFY(gateway.describe(QStringLiteral("192.168.1.99"), QStringLiteral("d0:73:d5:00:00:01")).isEmpty());
     }
 
     void parsesScanTargets()
