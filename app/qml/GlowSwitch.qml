@@ -11,8 +11,8 @@ Switch {
     property bool pending: false
 
     checkable: false
-    implicitWidth: 44
-    implicitHeight: 26
+    implicitWidth: 40
+    implicitHeight: 24
     padding: 0
     opacity: !enabled ? 0.4 : pending ? 0.55 : 1
     Behavior on opacity { NumberAnimation { duration: 200 } }
@@ -27,25 +27,17 @@ Switch {
         Rectangle {
             x: control.checked ? parent.width - width - 4 : 4
             anchors.verticalCenter: parent.verticalCenter
-            width: 18
-            height: 18
-            radius: 9
+            width: 16
+            height: 16
+            radius: 8
             color: control.checked ? Theme.accent : Theme.muted
-            Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-            Behavior on color { ColorAnimation { duration: 200 } }
+            Behavior on x { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: 250 } }
         }
     }
 
     contentItem: Item {}
 
     focusPolicy: Qt.StrongFocus
-    Rectangle {
-        anchors.fill: parent
-        anchors.margins: -3
-        radius: height / 2
-        color: "transparent"
-        border.color: Theme.accent
-        border.width: 2
-        visible: control.visualFocus
-    }
+    FocusRing { target: control; radius: height / 2 }
 }

@@ -10,16 +10,15 @@ namespace lumen {
 using namespace lifx;
 
 namespace {
-constexpr int kWifiPollMs = 60'000;
 
 quint16 toWord(double fraction) { return static_cast<quint16>(std::lround(std::clamp(fraction, 0.0, 1.0) * 65535)); }
 
-// Bulbs quantise what they're sent, so "the colour we asked for" means within about 1%.
-bool sameColor(const Hsbk &want, const Hsbk &got, bool hasColor)
+// Bulbs quantise what they're sent, so "the colour we asked for" means within a tolerance.
+bool sameColor(const Hsbk &want, const Hsbk &got, bool hasColor, int permille, int kelvinTolerance)
 {
-    constexpr int kTolerance = 656;
-    const auto near = [](int a, int b) { return std::abs(a - b) <= kTolerance; };
-    if (!near(want.brightness, got.brightness) || std::abs(want.kelvin - got.kelvin) > 50)
+    const int kTolerance = 65535 * permille / 1000;
+    const auto near = [kTolerance](int a, int b) { return std::abs(a - b) <= kTolerance; };
+    if (!near(want.brightness, got.brightness) || std::abs(want.kelvin - got.kelvin) > kelvinTolerance)
         return false;
     if (!hasColor || want.saturation <= kTolerance)
         return true;   // hue means nothing on white-only bulbs or at zero saturation
@@ -39,11 +38,14 @@ MessageType setMessage(Device::Attribute a)
 }
 }
 
-DeviceManager::DeviceManager(LanClient *client, Discovery *discovery, QObject *parent)
+DeviceManager::DeviceManager(LanClient *client, Discovery *discovery, Config *config, QObject *parent)
     : QObject(parent)
     , m_client(client)
     , m_discovery(discovery)
+    , m_config(config ? config : new Config(false, this))
 {
+    applyConfig();
+    connect(m_config, &Config::changed, this, &DeviceManager::applyConfig);
     m_clock.start();
     m_pollTimer.setInterval(250);
     connect(&m_pollTimer, &QTimer::timeout, this, &DeviceManager::pollTick);
@@ -152,7 +154,9 @@ void DeviceManager::settleConfirmed(Device *d)
         }
     };
     confirm(d->m_desiredPower, d->m_desiredPower == d->m_powered);
-    confirm(d->m_desiredColor, d->m_desiredColor && sameColor(*d->m_desiredColor, d->m_color, d->supportsColor()));
+    confirm(d->m_desiredColor, d->m_desiredColor && sameColor(*d->m_desiredColor, d->m_color, d->supportsColor(),
+                                                              m_config->value(Config::ColorTolerancePermille),
+                                                              m_config->value(Config::KelvinTolerance)));
     confirm(d->m_desiredLabel, d->m_desiredLabel == d->m_label);
 }
 
@@ -164,6 +168,8 @@ void DeviceManager::query(Device *device, MessageType type, LanClient::ReplyHand
     request.endpoint = device->m_endpoint;
     request.type = +type;
     request.await = LanClient::Await::Response;
+    request.timeoutMs = m_config->value(Config::ReplyTimeoutMs);
+    request.retries = m_config->value(Config::ReadRetries);
     request.onReply = std::move(onReply);
     request.onFailure = std::move(onFailure);
     m_client->send(std::move(request));
@@ -190,9 +196,9 @@ void DeviceManager::pollTick()
 {
     const qint64 now = m_clock.elapsed();
     for (Device *d : std::as_const(m_ordered)) {
-        if (now - d->m_lastPolled >= m_pollIntervalMs)
+        if (now - d->m_lastPolled >= m_config->value(Config::PollIntervalMs))
             queryLight(d);
-        if (d->m_online && now - d->m_lastWifiPoll >= kWifiPollMs) {
+        if (d->m_online && now - d->m_lastWifiPoll >= m_config->value(Config::WifiPollIntervalMs)) {
             d->m_lastWifiPoll = now;
             query(d, MessageType::GetWifiInfo);
         }
@@ -209,9 +215,15 @@ void DeviceManager::markResponsive(Device *d)
     }
 }
 
+void DeviceManager::applyConfig()
+{
+    m_client->setMinInterval(m_config->value(Config::MinMessageGapMs));
+    m_discovery->setInterval(m_config->value(Config::DiscoveryIntervalMs));
+}
+
 void DeviceManager::markMissed(Device *d)
 {
-    if (++d->m_missedPolls >= m_offlineThreshold && d->m_online) {
+    if (++d->m_missedPolls >= m_config->value(Config::OfflineAfterMisses) && d->m_online) {
         d->m_online = false;
         emit d->changed();
     }
@@ -223,7 +235,7 @@ void DeviceManager::setPower(const QString &serial, bool on, int durationMs, con
     if (!d)
         return;
     d->m_desiredPower = on;
-    startWrite(d, Attribute::Power, durationMs, qos);
+    startWrite(d, Attribute::Power, fade(durationMs), qos);
 }
 
 void DeviceManager::setColor(const QString &serial, double hue, double saturation, double brightness,
@@ -239,7 +251,7 @@ void DeviceManager::setColor(const QString &serial, double hue, double saturatio
     const double wrapped = std::fmod(std::fmod(hue, 360.0) + 360.0, 360.0);
     d->m_desiredColor = Hsbk{ static_cast<quint16>(std::lround(wrapped / 360.0 * 65535) % 65536), toWord(saturation),
                               toWord(brightness), static_cast<quint16>(std::clamp(kelvin, 1500, 9000)) };
-    startWrite(d, Attribute::Color, durationMs, qos);
+    startWrite(d, Attribute::Color, fade(durationMs), qos);
 }
 
 void DeviceManager::setLabel(const QString &serial, const QString &label, const Qos &qos)
@@ -250,6 +262,81 @@ void DeviceManager::setLabel(const QString &serial, const QString &label, const 
     // Compare against what fits in the label field, which is what the device will report.
     d->m_desiredLabel = decodeLabel(encodeLabel(label)).value_or(label);
     startWrite(d, Attribute::Label, 0, qos);
+}
+
+void DeviceManager::writeColor(Device *d, Hsbk color, bool preview)
+{
+    if (d->m_product.known)
+        color.kelvin = static_cast<quint16>(std::clamp(int(color.kelvin), d->m_product.kelvinMin, d->m_product.kelvinMax));
+    d->m_desiredColor = color;
+    startWrite(d, Attribute::Color, preview ? m_config->value(Config::PreviewFadeMs) : fade(-1),
+               preview ? Qos::bestEffort() : reliable());
+}
+
+void DeviceManager::setBrightness(const QString &serial, double brightness, bool preview)
+{
+    if (Device *d = find(serial)) {
+        Hsbk c = d->targetHsbk();
+        c.brightness = toWord(brightness);
+        writeColor(d, c, preview);
+    }
+}
+
+void DeviceManager::setWhite(const QString &serial, int kelvin, bool preview)
+{
+    if (Device *d = find(serial)) {
+        Hsbk c = d->targetHsbk();
+        c.saturation = 0;
+        c.kelvin = static_cast<quint16>(std::clamp(kelvin, 1500, 9000));
+        writeColor(d, c, preview);
+    }
+}
+
+void DeviceManager::setHueSaturation(const QString &serial, double hue, double saturation, bool preview)
+{
+    if (Device *d = find(serial)) {
+        Hsbk c = d->targetHsbk();
+        const double wrapped = std::fmod(std::fmod(hue, 360.0) + 360.0, 360.0);
+        c.hue = static_cast<quint16>(std::lround(wrapped / 360.0 * 65535) % 65536);
+        c.saturation = toWord(saturation);
+        writeColor(d, c, preview);
+    }
+}
+
+QList<Device *> DeviceManager::groupMembers(const QString &groupId) const
+{
+    QList<Device *> members;
+    for (Device *d : m_ordered) {
+        if (d->m_online && d->groupId() == groupId)
+            members << d;
+    }
+    return members;
+}
+
+void DeviceManager::setGroupPower(const QString &groupId, bool on)
+{
+    for (Device *d : groupMembers(groupId))
+        setPower(d->serialString(), on);
+}
+
+void DeviceManager::setAllPower(bool on)
+{
+    for (Device *d : std::as_const(m_ordered)) {
+        if (d->m_online && d->targetPowered() != on)
+            setPower(d->serialString(), on);
+    }
+}
+
+void DeviceManager::setGroupBrightness(const QString &groupId, double brightness, bool preview)
+{
+    const QList<Device *> members = groupMembers(groupId);
+    const bool anyOn = std::any_of(members.begin(), members.end(), [](Device *d) { return d->targetPowered(); });
+    for (Device *d : members) {
+        if (!anyOn && !preview)
+            setPower(d->serialString(), true);
+        if (d->targetPowered() || !anyOn)
+            setBrightness(d->serialString(), brightness, preview);
+    }
 }
 
 void DeviceManager::refresh(const QString &serial)
@@ -327,7 +414,8 @@ void DeviceManager::attempt(Device *d, Attribute a, int id)
     request.type = +setMessage(a);
     request.payload = setPayload(d, a, w.durationMs);
     request.await = LanClient::Await::Ack;
-    request.retries = 2;   // then a fresh attempt, until the deadline
+    request.timeoutMs = m_config->value(Config::ReplyTimeoutMs);
+    request.retries = m_config->value(Config::SetAckRetries);   // then a fresh attempt, until the deadline
     request.onReply = [this, d, a, id, settleMs = w.durationMs](const Packet &) {
         markResponsive(d);
         QTimer::singleShot(settleMs, this, [this, d, a, id] { readBack(d, a, id); });

@@ -1,6 +1,7 @@
 #include "FakeBulb.h"
 #include "devices/DeviceListModel.h"
 #include "devices/DeviceManager.h"
+#include "devices/RoomListModel.h"
 #include "lifx/Color.h"
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
@@ -211,6 +212,105 @@ private slots:
         QVERIFY(!d->powerPending());
         QVERIFY(d->targetPowered());   // nothing is shown until a poll says so
         QTRY_VERIFY(!d->powered());
+    }
+
+    void configAppliesLiveAndStaysInRange()
+    {
+        Rig rig(1);
+        Config *config = rig.manager.config();
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.count(), 1);
+        Device *d = rig.manager.devices().first();
+        QTRY_VERIFY(d->powered());
+
+        // The QML-facing control picks up the configured deadline.
+        config->setValue(Config::ReliableDeadlineMs, 1000);
+        rig.bulbs.first()->setIgnoreSets(true);
+        QElapsedTimer t;
+        t.start();
+        rig.manager.setPower(d->serialString(), false);
+        QTRY_VERIFY_WITH_TIMEOUT(!d->powerPending(), 4000);
+        QVERIFY2(t.elapsed() < 3000, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(!d->lastFailure().isEmpty());
+
+        config->setValue(Config::MinMessageGapMs, 0);   // below the 10 ms floor
+        QCOMPARE(config->value(Config::MinMessageGapMs), 10);
+        QCOMPARE(config->value(QStringLiteral("pollIntervalMs")), 5000);
+        config->resetAll();
+        QCOMPARE(config->value(Config::ReliableDeadlineMs), 10000);
+        QCOMPARE(config->fields().size(), int(Config::KeyCount));
+    }
+
+    void roomsGroupDevicesWithTotals()
+    {
+        Rig rig(4);   // Bulb 1, 3 in Kitchen; Bulb 2, 4 in Office
+        rig.bulbs[2]->state().powered = false;
+        RoomListModel rooms(&rig.manager);
+        rig.discovery.start();
+        QTRY_COMPARE(rooms.deviceCount(), 4);
+        QTRY_COMPARE(rooms.count(), 2);
+        QCOMPARE(rooms.room(0)->name(), QStringLiteral("Kitchen"));
+        QCOMPARE(rooms.room(1)->name(), QStringLiteral("Office"));
+
+        Room *kitchen = rooms.room(0);
+        QTRY_COMPARE(kitchen->count(), 2);
+        QTRY_COMPARE(kitchen->onCount(), 1);
+        QTRY_COMPARE(kitchen->devices().first()->label(), QStringLiteral("Bulb 1"));
+        QTRY_COMPARE(rooms.onCount(), 3);
+        QCOMPARE(rooms.litRoomCount(), 2);
+    }
+
+    void roomControls()
+    {
+        Rig rig(4);
+        RoomListModel rooms(&rig.manager);
+        rig.discovery.start();
+        QTRY_COMPARE(rooms.count(), 2);
+        Room *kitchen = rooms.room(0);
+        QTRY_COMPARE(kitchen->onCount(), 2);
+        auto &kitchen1 = rig.bulbs[0]->state(), &kitchen2 = rig.bulbs[2]->state(), &office = rig.bulbs[1]->state();
+
+        rig.manager.setGroupPower(kitchen->groupId(), false);
+        QVERIFY(!kitchen->anyTargetOn());
+        QTRY_COMPARE(kitchen->onCount(), 0);
+        QVERIFY(!kitchen1.powered && !kitchen2.powered && office.powered);
+
+        // Nothing on: brightness turns the room on at that level.
+        rig.manager.setGroupBrightness(kitchen->groupId(), 0.4);
+        QTRY_COMPARE(kitchen->onCount(), 2);
+        QTRY_COMPARE(kitchen1.color.brightness, quint16(26214));
+        QTRY_COMPARE(kitchen2.color.brightness, quint16(26214));
+
+        // Something on: only lit lights change.
+        rig.manager.setPower(rig.manager.devices().at(0)->serialString(), false);   // discovery order isn't fixed,
+        Device *offOne = rig.manager.devices().at(0);                                // so look the bulb up after
+        QTRY_VERIFY(!offOne->powered());
+        const QString offGroup = offOne->groupId();
+        Room *room = rooms.find(offGroup);
+        rig.manager.setGroupBrightness(offGroup, 0.9);
+        QTRY_VERIFY(!room->devices().isEmpty() && [&] {
+            for (Device *d : room->devices())
+                if (d != offOne && std::abs(d->brightness() - 0.9) > 0.01)
+                    return false;
+            return true;
+        }());
+        QVERIFY(!offOne->powered());
+        QVERIFY(std::abs(offOne->brightness() - 0.9) > 0.01);
+    }
+
+    void regroupingMovesDeviceToAnotherRoom()
+    {
+        Rig rig(2);
+        RoomListModel rooms(&rig.manager);
+        rig.discovery.start();
+        QTRY_COMPARE(rooms.count(), 2);
+
+        // Bulb 2 joins the Kitchen; the Office empties and goes away.
+        rig.bulbs[1]->state().group = rig.bulbs[0]->state().group;
+        rig.manager.refresh(serialToString(rig.bulbs[1]->serial()));
+        QTRY_COMPARE(rooms.count(), 1);
+        QCOMPARE(rooms.room(0)->name(), QStringLiteral("Kitchen"));
+        QCOMPARE(rooms.room(0)->count(), 2);
     }
 
     void pacesMessagesToOneDevice()

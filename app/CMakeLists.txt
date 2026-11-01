@@ -1,6 +1,6 @@
 qt_add_executable(lumen main.cpp)
 
-set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/App.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(lumen
     URI LumenApp
@@ -8,8 +8,36 @@ qt_add_qml_module(lumen
     QML_FILES
         qml/Main.qml
         qml/Theme.qml
-        qml/DeviceRow.qml
+        qml/App.qml
+        # Design system
+        qml/Glow.qml
+        qml/Orb.qml
+        qml/Icon.qml
+        qml/FocusRing.qml
         qml/GlowSwitch.qml
+        qml/LumenButton.qml
+        qml/LumenSlider.qml
+        qml/Chip.qml
+        qml/ColorWheel.qml
+        qml/NumberField.qml
+        # Shell and views
+        qml/AmbientLayer.qml
+        qml/Rail.qml
+        qml/HomeView.qml
+        qml/OnNowStrip.qml
+        qml/RoomSection.qml
+        qml/LightTile.qml
+        qml/BulbDrawer.qml
+        qml/PlaceholderView.qml
+        qml/WorkbenchView.qml
+        qml/SettingsView.qml
+        qml/DeviceRow.qml
+)
+
+# Bricolage Grotesque, Figtree and JetBrains Mono, all SIL Open Font License (licences alongside).
+qt_add_resources(lumen lumen_fonts
+    PREFIX /lumen
+    FILES fonts/BricolageGrotesque.ttf fonts/Figtree.ttf fonts/JetBrainsMono.ttf
 )
 
 set_target_properties(lumen PROPERTIES

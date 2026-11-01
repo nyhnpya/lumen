@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Config.h"
 #include "Device.h"
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
@@ -22,25 +23,43 @@ class DeviceManager : public QObject
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
-    DeviceManager(lifx::LanClient *client, lifx::Discovery *discovery, QObject *parent = nullptr);
+    // Timings and reliability come from `config`, live; without one the manager uses its own defaults.
+    DeviceManager(lifx::LanClient *client, lifx::Discovery *discovery, Config *config = nullptr,
+                  QObject *parent = nullptr);
 
     QList<Device *> devices() const { return m_ordered; }
     int count() const { return m_ordered.size(); }
     Device *find(const QString &serial) const;
 
-    // How often each device's light state is re-read. Default 5 s.
-    void setPollInterval(int ms) { m_pollIntervalMs = ms; }
-    // Consecutive failed polls before a device is shown as not responding. Default 2.
-    void setOfflineThreshold(int misses) { m_offlineThreshold = misses; }
+    Config *config() const { return m_config; }
+    // Shorthands for the corresponding Config values.
+    void setPollInterval(int ms) { m_config->setValue(Config::PollIntervalMs, ms); }
+    void setOfflineThreshold(int misses) { m_config->setValue(Config::OfflineAfterMisses, misses); }
 
-    // Controls. The QML-callable forms are Reliable with the default deadline.
-    Q_INVOKABLE void setPower(const QString &serial, bool on, int durationMs = 250) { setPower(serial, on, durationMs, Qos{}); }
+    // Controls. The QML-callable forms are Reliable with the configured deadline; a negative
+    // duration means the configured fade.
+    Q_INVOKABLE void setPower(const QString &serial, bool on, int durationMs = -1) { setPower(serial, on, durationMs, reliable()); }
     Q_INVOKABLE void setColor(const QString &serial, double hue, double saturation, double brightness,
-                              int kelvin, int durationMs = 250)
+                              int kelvin, int durationMs = -1)
     {
-        setColor(serial, hue, saturation, brightness, kelvin, durationMs, Qos{});
+        setColor(serial, hue, saturation, brightness, kelvin, durationMs, reliable());
     }
-    Q_INVOKABLE void setLabel(const QString &serial, const QString &label) { setLabel(serial, label, Qos{}); }
+    Q_INVOKABLE void setLabel(const QString &serial, const QString &label) { setLabel(serial, label, reliable()); }
+    Qos reliable() const { return Qos::reliable(m_config->value(Config::ReliableDeadlineMs)); }
+
+    // Change one part of the colour, keeping the rest as requested or reported. `preview` is for
+    // values streamed while a control is dragged: best effort, quick fade. Send the final value
+    // without it so that one is Reliable.
+    Q_INVOKABLE void setBrightness(const QString &serial, double brightness, bool preview = false);
+    Q_INVOKABLE void setWhite(const QString &serial, int kelvin, bool preview = false);
+    Q_INVOKABLE void setHueSaturation(const QString &serial, double hue, double saturation, bool preview = false);
+
+    // Every online device in a group (room), or in the home.
+    Q_INVOKABLE void setGroupPower(const QString &groupId, bool on);
+    Q_INVOKABLE void setAllPower(bool on);
+    // Dims the lights that are on; if none are, turns the whole room on at this brightness.
+    Q_INVOKABLE void setGroupBrightness(const QString &groupId, double brightness, bool preview = false);
+
     void setPower(const QString &serial, bool on, int durationMs, const Qos &qos);
     void setColor(const QString &serial, double hue, double saturation, double brightness, int kelvin,
                   int durationMs, const Qos &qos);
@@ -67,6 +86,8 @@ private:
 
     // Delivery of control requests; see Qos.h.
     using Attribute = Device::Attribute;
+    void writeColor(Device *device, lifx::Hsbk color, bool preview);
+    QList<Device *> groupMembers(const QString &groupId) const;
     void startWrite(Device *device, Attribute attribute, int durationMs, const Qos &qos);
     void attempt(Device *device, Attribute attribute, int id);
     void readBack(Device *device, Attribute attribute, int id);
@@ -77,15 +98,16 @@ private:
     QByteArray setPayload(const Device *device, Attribute attribute, int durationMs) const;
     void markResponsive(Device *device);
     void markMissed(Device *device);
+    void applyConfig();
+    int fade(int durationMs) const { return durationMs < 0 ? m_config->value(Config::FadeMs) : durationMs; }
 
     lifx::LanClient *m_client;
     lifx::Discovery *m_discovery;
+    Config *m_config;
     QHash<QString, Device *> m_devices;
     QList<Device *> m_ordered;
     QTimer m_pollTimer;
     QElapsedTimer m_clock;
-    int m_pollIntervalMs = 5000;
-    int m_offlineThreshold = 2;
     int m_nextWriteId = 0;
 };
 

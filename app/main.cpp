@@ -1,12 +1,18 @@
+#include "Config.h"
 #include "devices/DeviceListModel.h"
 #include "devices/DeviceManager.h"
+#include "devices/RoomListModel.h"
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
 
 #include <QCommandLineParser>
+#include <QDirIterator>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTimer>
 
 int main(int argc, char *argv[])
 {
@@ -20,7 +26,13 @@ int main(int argc, char *argv[])
     QCommandLineOption scan(QStringLiteral("scan"), QStringLiteral("Extra unicast target: host[:port[-port]]."),
                             QStringLiteral("target"));
     QCommandLineOption noBroadcast(QStringLiteral("no-broadcast"), QStringLiteral("Only probe --scan targets."));
-    parser.addOptions({ scan, noBroadcast });
+    QCommandLineOption section(QStringLiteral("section"), QStringLiteral("Start in section n (0 Home … 4 Settings)."),
+                               QStringLiteral("n"), QStringLiteral("0"));
+    QCommandLineOption screenshot(QStringLiteral("screenshot"),
+                                  QStringLiteral("Development: save the window to this PNG after 4 s, then quit."),
+                                  QStringLiteral("file"));
+    QCommandLineOption size(QStringLiteral("size"), QStringLiteral("Window size, WxH."), QStringLiteral("WxH"));
+    parser.addOptions({ scan, noBroadcast, section, screenshot, size });
     parser.process(app);
 
     lumen::lifx::LanClient client;
@@ -34,18 +46,47 @@ int main(int argc, char *argv[])
             discovery.addScanTarget(endpoint);
     }
 
-    lumen::DeviceManager manager(&client, &discovery);
+    lumen::Config config(true);   // saved settings, editable on the Settings screen
+    lumen::DeviceManager manager(&client, &discovery, &config);
     lumen::DeviceListModel devices(&manager);
+    lumen::RoomListModel rooms(&manager);
+
+    // The mockup's typefaces, bundled so every platform looks the same.
+    for (QDirIterator it(QStringLiteral(":/lumen/fonts"), { QStringLiteral("*.ttf") }); it.hasNext();) {
+        if (QFontDatabase::addApplicationFont(it.next()) < 0)
+            qWarning("Lumen couldn't load font %s", qPrintable(it.filePath()));
+    }
 
     // Basic is the most restylable built-in style; all visuals come from Theme.qml.
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QQmlApplicationEngine engine;
-    engine.setInitialProperties({ { QStringLiteral("manager"), QVariant::fromValue(&manager) },
-                                  { QStringLiteral("devices"), QVariant::fromValue(&devices) } });
+    if (QObject *backends = engine.singletonInstance<QObject *>("LumenApp", "App")) {
+        backends->setProperty("config", QVariant::fromValue(&config));
+        backends->setProperty("manager", QVariant::fromValue(&manager));
+        backends->setProperty("devices", QVariant::fromValue(&devices));
+        backends->setProperty("rooms", QVariant::fromValue(&rooms));
+    }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
+    QVariantMap initial{ { QStringLiteral("section"), parser.value(section).toInt() } };
+    if (const QStringList wh = parser.value(size).split(QLatin1Char('x')); wh.size() == 2) {
+        initial.insert(QStringLiteral("width"), wh[0].toInt());
+        initial.insert(QStringLiteral("height"), wh[1].toInt());
+    }
+    engine.setInitialProperties(initial);
     engine.loadFromModule("LumenApp", "Main");
+
+    if (parser.isSet(screenshot)) {
+        QTimer::singleShot(4000, &app, [&] {
+            auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+            const QImage image = window ? window->grabWindow() : QImage();
+            if (!image.save(parser.value(screenshot)))
+                qWarning("Couldn't save a %dx%d screenshot to %s", image.width(), image.height(),
+                         qPrintable(parser.value(screenshot)));
+            app.quit();
+        });
+    }
 
     discovery.start();
     return app.exec();

@@ -1,103 +1,78 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import LumenApp
 
-// Step 2 shell: a live list of every device on the LAN. The full Home, Scenes, Workbench and
-// Audit views from design/mockup.html replace this in step 3.
+// The app shell: ambient light behind everything, the section rail, and one working canvas.
+// main.cpp fills in the App singleton before this loads.
 ApplicationWindow {
     id: window
 
-    required property var manager
-    required property var devices
-
-    width: 1100
-    height: 780
-    minimumWidth: 420
+    width: 1200
+    height: 820
+    minimumWidth: 360
     minimumHeight: 480
     visible: true
     title: "Lumen"
     color: Theme.ink
+    font.family: Theme.fontBody
 
-    ListView {
-        id: list
+    readonly property bool narrow: width < Theme.narrowWidth
+    property alias section: rail.current
 
+    AmbientLayer {
         anchors.fill: parent
-        anchors.leftMargin: Math.max(16, (width - 900) / 2)
-        anchors.rightMargin: anchors.leftMargin
-        topMargin: 32
-        bottomMargin: 32
-        spacing: 8
-        clip: true
-        model: window.devices
+        colors: App.rooms.litColors
+    }
 
-        header: Item {
-            width: list.width
-            height: 96
+    Rail {
+        id: rail
+        narrow: window.narrow
+        z: 2
+        x: 0
+        y: window.narrow ? window.height - height : 0
+        width: window.narrow ? window.width : implicitWidth
+        height: window.narrow ? implicitHeight : window.height
+    }
 
-            Column {
-                anchors.left: parent.left
-                spacing: 4
+    StackLayout {
+        id: views
+        x: window.narrow ? 0 : rail.width
+        width: window.width - x
+        height: window.narrow ? window.height - rail.height : window.height
+        currentIndex: rail.current
 
-                Text {
-                    text: "Lights"
-                    color: Theme.text
-                    font.pixelSize: 36
-                    font.weight: Font.DemiBold
-                }
-                Text {
-                    text: window.devices.count === 0
-                          ? "Looking for lights on your network…"
-                          : window.devices.count + (window.devices.count === 1 ? " device" : " devices") + " found"
-                    color: Theme.muted
-                    font.pixelSize: 14
-                }
-            }
+        HomeView {
+            narrow: window.narrow
+            selectedSerial: drawer.opened && drawer.device ? drawer.device.serial : ""
+            onOpenDevice: device => { drawer.device = device; drawer.open() }
         }
-
-        section.property: "group"
-        section.delegate: Item {
-            required property string section
-            width: list.width
-            height: 44
-
-            Text {
-                anchors.left: parent.left
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 6
-                text: parent.section
-                color: Theme.text
-                font.pixelSize: 19
-                font.weight: Font.DemiBold
-            }
+        PlaceholderView {
+            title: "Scenes"
+            detail: "Lumen scenes with per-bulb transitions, synced with LIFX Cloud so Alexa and the LIFX app can use them. Coming in step 5."
         }
-
-        delegate: DeviceRow {
-            width: list.width
-            onPowerToggled: on => window.manager.setPower(device.serial, on)
+        WorkbenchView {
+            id: workbench
+            narrow: window.narrow
         }
-
-        // No current item: otherwise the view chases row 0 as discovery inserts rows above it.
-        currentIndex: -1
-
-        // Rows inserted or re-sorted above the viewport push it down. Stay at the top while
-        // discovery settles, until the user scrolls somewhere themselves.
-        property bool pinnedToTop: true
-        onMovementStarted: pinnedToTop = false
-        onMovementEnded: pinnedToTop = atYBeginning
-        function keepPinned() { if (pinnedToTop) Qt.callLater(scrollToTop) }
-        // originY already includes the header; overshooting it starts a rebound that counts as a
-        // "movement" and would unpin the view.
-        function scrollToTop() { contentY = originY - topMargin }
-        Connections {
-            target: window.devices
-            function onRowsInserted() { list.keepPinned() }
-            function onRowsMoved() { list.keepPinned() }
+        PlaceholderView {
+            title: "Audit"
+            detail: "Offline devices, weak signal, naming collisions, LAN/Cloud mismatches, and Apple Home and Alexa visibility. Coming in step 6."
         }
-
-        // Only animate displacement. An add fade gets interrupted by the re-sorts that follow
-        // discovery, and leaves rows stuck invisible.
-        displaced: Transition {
-            NumberAnimation { properties: "y"; duration: 250; easing.type: Easing.OutCubic }
+        SettingsView {
+            narrow: window.narrow
         }
     }
+
+    BulbDrawer {
+        id: drawer
+        narrow: window.narrow
+        onOpenInWorkbench: device => {
+            close()
+            rail.current = 2
+            workbench.show(device.serial)
+        }
+    }
+
+    Shortcut { sequence: "Escape"; enabled: drawer.opened; onActivated: drawer.close() }
 }

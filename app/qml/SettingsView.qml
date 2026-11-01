@@ -1,0 +1,186 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import LumenApp
+
+// Every tunable value, generated from Config's field table, grouped and with its explanation.
+// Changes save immediately and take effect at once.
+Flickable {
+    id: view
+
+    property bool narrow: false
+
+    contentWidth: width
+    contentHeight: column.implicitHeight + topMargin + bottomMargin
+    topMargin: narrow ? 20 : 28
+    bottomMargin: narrow ? 110 : 80
+    boundsBehavior: Flickable.StopAtBounds
+    ScrollBar.vertical: ScrollBar {}
+
+    readonly property var fields: App.config.fields
+    readonly property var groups: {
+        const seen = []
+        for (const f of fields)
+            if (!seen.includes(f.group))
+                seen.push(f.group)
+        return seen
+    }
+    // Re-read values whenever any of them changes.
+    readonly property int revision: App.config.revision
+    function current(key) { return revision, App.config.value(key) }
+
+    ColumnLayout {
+        id: column
+        width: Math.min(view.width - 2 * (view.narrow ? Theme.gutterNarrow : Theme.gutter), 860)
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: 28
+
+        RowLayout {
+            Layout.fillWidth: true
+            Column {
+                Layout.fillWidth: true
+                spacing: 4
+                Text {
+                    text: "SAVED ON THIS DEVICE · APPLIES IMMEDIATELY"
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.letterSpacing: 1.4
+                }
+                Text {
+                    text: "Settings"
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: view.narrow ? 32 : Theme.sizeH1
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: -0.8
+                }
+            }
+            LumenButton {
+                Layout.alignment: Qt.AlignBottom
+                text: "Restore defaults"
+                enabled: view.fields.some(f => view.current(f.key) !== f.defaultValue)
+                onClicked: App.config.resetAll()
+            }
+        }
+
+        Repeater {
+            model: view.groups
+            delegate: ColumnLayout {
+                id: group
+                required property string modelData
+                Layout.fillWidth: true
+                spacing: 10
+
+                Text {
+                    text: group.modelData
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: Theme.sizeH2
+                    font.weight: Font.DemiBold
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: rows.implicitHeight
+                    radius: Theme.radiusLg
+                    color: Theme.alpha(Theme.surface, 0.92)
+                    border.color: Theme.line
+
+                    Column {
+                        id: rows
+                        width: parent.width
+
+                        Repeater {
+                            model: view.fields.filter(f => f.group === group.modelData)
+                            delegate: Item {
+                                id: row
+                                required property var modelData
+                                required property int index
+                                readonly property int value: view.current(modelData.key)
+                                readonly property bool changed: value !== modelData.defaultValue
+                                width: rows.width
+                                height: layout.implicitHeight + 32
+
+                                Rectangle {
+                                    visible: row.index > 0
+                                    width: parent.width - 36
+                                    x: 18
+                                    height: 1
+                                    color: Theme.line
+                                }
+
+                                GridLayout {
+                                    id: layout
+                                    x: 18
+                                    y: 16
+                                    width: parent.width - 36
+                                    columns: view.narrow ? 1 : 2
+                                    columnSpacing: 24
+                                    rowSpacing: 10
+
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 3
+                                        Text {
+                                            width: parent.width
+                                            text: row.modelData.label
+                                            color: Theme.text
+                                            font.family: Theme.fontBody
+                                            font.pixelSize: Theme.sizeBody
+                                            font.weight: Font.DemiBold
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            text: row.modelData.help
+                                            color: Theme.muted
+                                            font.family: Theme.fontBody
+                                            font.pixelSize: Theme.sizeSmall
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            text: "Default " + row.modelData.defaultValue + " " + row.modelData.unit
+                                                  + " · range " + row.modelData.min + "–" + row.modelData.max
+                                            color: Theme.faint
+                                            font.family: Theme.fontMono
+                                            font.pixelSize: 11
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.alignment: Qt.AlignTop | (view.narrow ? Qt.AlignLeft : Qt.AlignRight)
+                                        spacing: 10
+                                        NumberField {
+                                            value: row.value
+                                            from: row.modelData.min
+                                            to: row.modelData.max
+                                            step: row.modelData.step
+                                            onEdited: v => App.config.setValue(row.modelData.key, v)
+                                            Accessible.name: row.modelData.label
+                                        }
+                                        Text {
+                                            Layout.preferredWidth: 88
+                                            text: row.modelData.unit
+                                            color: Theme.muted
+                                            font.family: Theme.fontBody
+                                            font.pixelSize: Theme.sizeSmall
+                                            elide: Text.ElideRight
+                                        }
+                                        LumenButton {
+                                            kind: "ghost"
+                                            text: "Reset"
+                                            opacity: row.changed ? 1 : 0
+                                            enabled: row.changed
+                                            onClicked: App.config.reset(row.modelData.key)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

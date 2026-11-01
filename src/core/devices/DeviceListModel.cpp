@@ -1,29 +1,19 @@
 #include "DeviceListModel.h"
 #include "DeviceManager.h"
 
-#include <QCollator>
-
 namespace lumen {
 
 namespace {
 
 bool lessThan(const Device *a, const Device *b)
 {
-    // Numeric mode so "Light 2" sorts before "Light 10".
-    static const QCollator collator = [] {
-        QCollator c;
-        c.setNumericMode(true);
-        c.setCaseSensitivity(Qt::CaseInsensitive);
-        return c;
-    }();
-
     // Devices whose group hasn't been read yet sort last rather than as an empty first section.
     const bool aKnown = !a->group().isEmpty(), bKnown = !b->group().isEmpty();
     if (aKnown != bKnown)
         return aKnown;
-    if (const int c = collator.compare(a->group(), b->group()))
+    if (const int c = compareNames(a->group(), b->group()))
         return c < 0;
-    if (const int c = collator.compare(a->label(), b->label()))
+    if (const int c = compareNames(a->label(), b->label()))
         return c < 0;
     return a->serialString() < b->serialString();
 }

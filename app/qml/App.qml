@@ -1,0 +1,23 @@
+pragma Singleton
+import QtQuick
+
+// The C++ backends, set by main.cpp before Main loads, so views don't have to pass them down.
+QtObject {
+    property var config      // Config: every tunable value, edited on the Settings screen
+    property var manager     // DeviceManager
+    property var devices     // DeviceListModel
+    property var rooms       // RoomListModel
+
+    // One-line state for a device, as shown under its name.
+    function describe(d) {
+        if (d.lastFailure)
+            return d.lastFailure
+        if (!d.online)
+            return "Not responding · last seen " + Qt.formatTime(d.lastSeen, "h:mm ap")
+        if (d.powerPending)
+            return d.targetPowered ? "Turning on…" : "Turning off…"
+        if (!d.powered)
+            return "Off"
+        return Math.round(d.brightness * 100) + "% · " + (d.saturation > 0.05 ? Math.round(d.hue) + "°" : d.kelvin + "K")
+    }
+}

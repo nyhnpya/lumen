@@ -1,0 +1,110 @@
+import QtQuick
+import QtQuick.Controls
+import LumenApp
+
+// Section navigation: a vertical icon rail on wide screens, a bottom bar on narrow ones.
+Rectangle {
+    id: rail
+
+    property int current: 0
+    property bool narrow: false
+    readonly property var sections: [
+        { name: "Home", icon: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" },
+        { name: "Scenes", icon: "M12 9a4 4 0 1 0-8 0a4 4 0 1 0 8 0M20 9a4 4 0 1 0-8 0a4 4 0 1 0 8 0M16 15a4 4 0 1 0-8 0a4 4 0 1 0 8 0" },
+        { name: "Workbench", icon: "M4 17l5-5-5-5M12 19h8" },
+        { name: "Audit", icon: "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4" },
+        { name: "Settings", icon: "M4 7h9M17 7h3M15 5v4M4 12h3M11 12h9M9 10v4M4 17h11M19 17h1M17 15v4" },
+    ]
+
+    color: Theme.alpha(Theme.ink, 0.7)
+    implicitWidth: 84
+    implicitHeight: 64
+
+    Rectangle {
+        // Divider towards the content.
+        color: Theme.line
+        width: rail.narrow ? parent.width : 1
+        height: rail.narrow ? 1 : parent.height
+        anchors.right: rail.narrow ? undefined : parent.right
+        anchors.top: parent.top
+    }
+
+    // Brand: a small lit bulb.
+    Orb {
+        visible: !rail.narrow
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 29
+        width: 22
+        height: 22
+        color: Theme.accent
+        brightness: 0.6
+    }
+
+    Grid {
+        id: items
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: rail.narrow ? 6 : 78
+        columns: rail.narrow ? rail.sections.length : 1
+        spacing: rail.narrow ? Math.max(4, (rail.width - 32 - 62 * rail.sections.length) / (rail.sections.length - 1)) : 6
+
+        Repeater {
+            model: rail.sections
+            delegate: AbstractButton {
+                id: item
+                required property var modelData
+                required property int index
+                readonly property bool active: rail.current === index
+                width: 62
+                height: 54
+                focusPolicy: Qt.StrongFocus
+                Accessible.name: modelData.name
+                onClicked: rail.current = index
+
+                background: Rectangle {
+                    radius: Theme.radiusMd
+                    color: item.active ? Theme.accentWash : item.hovered ? Theme.line : "transparent"
+                    FocusRing { target: item; radius: Theme.radiusMd }
+                }
+                contentItem: Column {
+                    spacing: 4
+                    topPadding: 8
+                    Icon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        path: item.modelData.icon
+                        color: item.active ? Theme.accent : item.hovered ? Theme.text : Theme.muted
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: item.modelData.name
+                        color: item.active ? Theme.accent : item.hovered ? Theme.text : Theme.muted
+                        font.family: Theme.fontBody
+                        font.pixelSize: 11
+                        font.letterSpacing: 0.4
+                    }
+                }
+            }
+        }
+    }
+
+    // LAN status: green once anything has answered.
+    Column {
+        visible: !rail.narrow
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 20
+        Row {
+            spacing: 4
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 6; height: 6; radius: 3
+                color: App.rooms.deviceCount > App.rooms.offlineCount ? Theme.ok : Theme.faint
+            }
+            Text {
+                text: "LAN"
+                color: Theme.muted
+                font.family: Theme.fontMono
+                font.pixelSize: 10
+            }
+        }
+    }
+}

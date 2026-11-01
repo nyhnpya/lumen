@@ -21,7 +21,7 @@ The UI direction is in [design/mockup.html](design/mockup.html).
 
 ## Build
 
-Requires Qt 6.5+ (developed against 6.7.2) and CMake 3.21+.
+Requires Qt 6.6+ (developed against 6.7.2) and CMake 3.21+.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=~/Qt/6.7.2/macos

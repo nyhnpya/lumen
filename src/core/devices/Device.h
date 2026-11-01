@@ -31,6 +31,12 @@ class Device : public QObject
     Q_PROPERTY(double brightness READ brightness NOTIFY changed) // 0-1
     Q_PROPERTY(int kelvin READ kelvin NOTIFY changed)
     Q_PROPERTY(QString color READ color NOTIFY changed)          // display colour, "#rrggbb"
+    // Colour as requested while a colour request is pending, else as reported. For controls.
+    Q_PROPERTY(bool colorPending READ colorPending NOTIFY changed)
+    Q_PROPERTY(double targetHue READ targetHue NOTIFY changed)
+    Q_PROPERTY(double targetSaturation READ targetSaturation NOTIFY changed)
+    Q_PROPERTY(double targetBrightness READ targetBrightness NOTIFY changed)
+    Q_PROPERTY(int targetKelvin READ targetKelvin NOTIFY changed)
     Q_PROPERTY(QString productName READ productName NOTIFY changed)
     Q_PROPERTY(int productId READ productId NOTIFY changed)
     Q_PROPERTY(bool supportsColor READ supportsColor NOTIFY changed)
@@ -66,6 +72,12 @@ public:
     double brightness() const { return m_color.brightness / 65535.0; }
     int kelvin() const { return m_color.kelvin; }
     QString color() const;
+    bool colorPending() const { return m_desiredColor.has_value(); }
+    const lifx::Hsbk &targetHsbk() const { return m_desiredColor ? *m_desiredColor : m_color; }
+    double targetHue() const { return targetHsbk().hue / 65535.0 * 360.0; }
+    double targetSaturation() const { return targetHsbk().saturation / 65535.0; }
+    double targetBrightness() const { return targetHsbk().brightness / 65535.0; }
+    int targetKelvin() const { return targetHsbk().kelvin; }
     const lifx::Product &product() const { return m_product; }
     QString productName() const { return m_product.name; }
     int productId() const { return static_cast<int>(m_product.pid); }
@@ -122,5 +134,8 @@ private:
     qint64 m_lastWifiPoll = 0;
     int m_missedPolls = 0;
 };
+
+// Sort order for labels and room names: case-insensitive, and "Light 2" before "Light 10".
+int compareNames(const QString &a, const QString &b);
 
 } // namespace lumen

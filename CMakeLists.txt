@@ -11,8 +11,8 @@ if(APPLE AND NOT IOS)
     find_library(WrapOpenGL_AGL NAMES OpenGL)
 endif()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2 Test)
-qt_standard_project_setup(REQUIRES 6.5)
+find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2 Test)
+qt_standard_project_setup(REQUIRES 6.6)
 
 enable_testing()
 

@@ -1,0 +1,148 @@
+#include "Config.h"
+
+#include <QSettings>
+#include <QVariantMap>
+
+#include <algorithm>
+
+namespace lumen {
+
+namespace {
+
+// Order matches Config::Key.
+constexpr std::array<Config::Field, Config::KeyCount> kFields{ {
+    { "pollIntervalMs", "Polling", "Light state", "ms", 500, 60'000, 500, 5'000,
+      "How often each light is asked for its power, colour and name. LIFX lights never report on their own, "
+      "so this is how quickly changes from other apps and switches show up." },
+    { "wifiPollIntervalMs", "Polling", "Wi-Fi signal", "ms", 5'000, 600'000, 5'000, 60'000,
+      "How often each light is asked for its signal strength." },
+    { "offlineAfterMisses", "Polling", "Not responding after", "missed polls", 1, 10, 1, 2,
+      "Consecutive unanswered polls before a light is shown as not responding." },
+    { "discoveryIntervalMs", "Polling", "Look for new lights", "ms", 5'000, 600'000, 5'000, 30'000,
+      "How often Lumen broadcasts to find lights it hasn't seen yet." },
+
+    { "reliableDeadlineMs", "Delivery", "Reliable deadline", "ms", 1'000, 60'000, 500, 10'000,
+      "How long a change keeps being re-sent until the light reports it. After this the light shows a failure." },
+    { "replyTimeoutMs", "Delivery", "Reply timeout", "ms", 50, 5'000, 50, 250,
+      "Wait for a reply before retrying. Each retry waits twice as long as the one before." },
+    { "readRetries", "Delivery", "Retries for reads", "retries", 0, 10, 1, 3,
+      "Retries for a status request before that poll counts as missed." },
+    { "setAckRetries", "Delivery", "Retries per change attempt", "retries", 0, 10, 1, 2,
+      "Retries waiting for a light to acknowledge a change, before Reliable delivery starts a fresh attempt." },
+    { "minMessageGapMs", "Delivery", "Gap between messages", "ms", 10, 1'000, 5, 50,
+      "Minimum time between messages to the same light. LIFX lights drop traffic above about 20 per second (50 ms)." },
+
+    { "fadeMs", "Transitions", "Fade", "ms", 0, 10'000, 50, 250,
+      "Transition time for power and colour changes." },
+    { "previewFadeMs", "Transitions", "Fade while dragging", "ms", 0, 2'000, 10, 100,
+      "Transition time for the values sent while a slider or the colour wheel is being dragged." },
+    { "previewThrottleMs", "Transitions", "Send while dragging every", "ms", 30, 1'000, 10, 120,
+      "How often values are sent while dragging. These are best effort; the value on release is Reliable." },
+
+    { "colorTolerancePermille", "Confirmation", "Colour match", "‰", 0, 100, 1, 10,
+      "How close (per mille of full scale) the reported hue, saturation and brightness must be to count as confirmed. "
+      "Lights round what they are sent." },
+    { "kelvinTolerance", "Confirmation", "White temperature match", "K", 0, 500, 10, 50,
+      "How close the reported white temperature must be to count as confirmed." },
+} };
+
+} // namespace
+
+Config::Config(bool persistent, QObject *parent)
+    : QObject(parent)
+    , m_persistent(persistent)
+{
+    for (int i = 0; i < KeyCount; ++i)
+        m_values[i] = kFields[i].defaultValue;
+    if (!persistent)
+        return;
+    QSettings settings;
+    for (int i = 0; i < KeyCount; ++i) {
+        const Field &f = kFields[i];
+        m_values[i] = std::clamp(settings.value(QStringLiteral("config/") + QLatin1String(f.key), f.defaultValue).toInt(),
+                                 f.min, f.max);
+    }
+}
+
+const Config::Field &Config::field(Key key)
+{
+    return kFields[key];
+}
+
+void Config::setValue(Key key, int value)
+{
+    const Field &f = kFields[key];
+    value = std::clamp(value, f.min, f.max);
+    if (m_values[key] == value)
+        return;
+    m_values[key] = value;
+    store(key);
+    ++m_revision;
+    emit changed();
+}
+
+int Config::indexOf(const QString &key) const
+{
+    for (int i = 0; i < KeyCount; ++i) {
+        if (key == QLatin1String(kFields[i].key))
+            return i;
+    }
+    return -1;
+}
+
+int Config::value(const QString &key) const
+{
+    const int i = indexOf(key);
+    return i < 0 ? 0 : m_values[i];
+}
+
+void Config::setValue(const QString &key, int value)
+{
+    if (const int i = indexOf(key); i >= 0)
+        setValue(static_cast<Key>(i), value);
+}
+
+void Config::reset(const QString &key)
+{
+    if (const int i = indexOf(key); i >= 0)
+        setValue(static_cast<Key>(i), kFields[i].defaultValue);
+}
+
+void Config::resetAll()
+{
+    for (int i = 0; i < KeyCount; ++i)
+        setValue(static_cast<Key>(i), kFields[i].defaultValue);
+}
+
+void Config::store(Key key)
+{
+    if (!m_persistent)
+        return;
+    const Field &f = kFields[key];
+    QSettings settings;
+    const QString name = QStringLiteral("config/") + QLatin1String(f.key);
+    // Only overrides are saved, so new defaults in later versions still reach people who never changed them.
+    if (m_values[key] == f.defaultValue)
+        settings.remove(name);
+    else
+        settings.setValue(name, m_values[key]);
+}
+
+QVariantList Config::fields() const
+{
+    QVariantList out;
+    for (const Field &f : kFields) {
+        out << QVariantMap{ { QStringLiteral("key"), QString::fromLatin1(f.key) },
+                            { QStringLiteral("group"), QString::fromUtf8(f.group) },
+                            { QStringLiteral("label"), QString::fromUtf8(f.label) },
+                            { QStringLiteral("unit"), QString::fromUtf8(f.unit) },
+                            { QStringLiteral("min"), f.min },
+                            { QStringLiteral("max"), f.max },
+                            { QStringLiteral("step"), f.step },
+                            { QStringLiteral("defaultValue"), f.defaultValue },
+                            { QStringLiteral("help"), QString::fromUtf8(f.help) } };
+    }
+    return out;
+}
+
+} // namespace lumen
