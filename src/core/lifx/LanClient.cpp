@@ -96,6 +96,14 @@ void LanClient::broadcast(const Endpoint &endpoint, quint16 type, const QByteArr
     enqueue(addressLane(endpoint), std::move(out));
 }
 
+void LanClient::cancel(const Serial &target)
+{
+    const quint64 key = serialKey(target);
+    m_pending.removeIf([key](const auto &it) { return (it.key() >> 8) == key; });
+    if (auto lane = m_lanes.find(key); lane != m_lanes.end())
+        lane->queue.clear();
+}
+
 void LanClient::enqueue(quint64 laneKey, Outgoing out, bool front)
 {
     Lane &lane = m_lanes[laneKey];

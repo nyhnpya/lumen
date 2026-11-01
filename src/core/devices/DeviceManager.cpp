@@ -401,6 +401,18 @@ void DeviceManager::setGroup(const QString &serial, const QString &groupId, cons
     startWrite(d, Attribute::Group, 0, reliable());
 }
 
+void DeviceManager::forget(const QString &serial)
+{
+    Device *d = m_devices.take(serial.toLower());
+    if (!d)
+        return;
+    m_ordered.removeOne(d);
+    m_client->cancel(d->m_serial);   // its handlers hold this Device
+    emit deviceRemoved(d);
+    emit countChanged();
+    d->deleteLater();
+}
+
 QString DeviceManager::newGroupId()
 {
     return QString::fromLatin1(QUuid::createUuid().toRfc4122().toHex());
@@ -549,7 +561,7 @@ void DeviceManager::attempt(Device *d, Attribute a, int id)
     request.retries = m_config->value(Config::SetAckRetries);   // then a fresh attempt, until the deadline
     request.onReply = [this, d, a, id, settleMs = w.durationMs](const Packet &) {
         markResponsive(d);
-        QTimer::singleShot(settleMs, this, [this, d, a, id] { readBack(d, a, id); });
+        QTimer::singleShot(settleMs, d, [this, d, a, id] { readBack(d, a, id); });   // dropped if d is forgotten
     };
     request.onFailure = [this, d, a, id] { attempt(d, a, id); };
     m_client->send(std::move(request));

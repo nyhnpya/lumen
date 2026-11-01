@@ -92,6 +92,7 @@ RoomListModel::RoomListModel(DeviceManager *manager, QObject *parent)
     for (Device *d : manager->devices())
         track(d);
     connect(manager, &DeviceManager::deviceAdded, this, &RoomListModel::track);
+    connect(manager, &DeviceManager::deviceRemoved, this, &RoomListModel::untrack);
 }
 
 int RoomListModel::rowCount(const QModelIndex &parent) const
@@ -160,6 +161,33 @@ QVariantList RoomListModel::choices() const
     return out;
 }
 
+void RoomListModel::leaveRoom(Device *device)
+{
+    Room *old = m_roomOf.take(device);
+    if (!old)
+        return;
+    old->m_devices.removeOne(device);
+    if (old->m_devices.isEmpty()) {
+        const int row = m_rooms.indexOf(old);
+        beginRemoveRows({}, row, row);
+        m_rooms.removeAt(row);
+        endRemoveRows();
+        old->deleteLater();
+        emit countChanged();
+    } else {
+        emit old->membersChanged();
+        emit old->changed();
+    }
+}
+
+void RoomListModel::untrack(Device *device)
+{
+    disconnect(device, nullptr, this, nullptr);
+    leaveRoom(device);
+    m_devices.removeOne(device);
+    emit totalsChanged();
+}
+
 void RoomListModel::track(Device *device)
 {
     m_devices << device;
@@ -182,21 +210,8 @@ void RoomListModel::place(Device *device)
         return;
     }
 
-    if (old) {
-        old->m_devices.removeOne(device);
-        m_roomOf.remove(device);
-        if (old->m_devices.isEmpty()) {
-            const int row = m_rooms.indexOf(old);
-            beginRemoveRows({}, row, row);
-            m_rooms.removeAt(row);
-            endRemoveRows();
-            old->deleteLater();
-            emit countChanged();
-        } else {
-            emit old->membersChanged();
-            emit old->changed();
-        }
-    }
+    if (old)
+        leaveRoom(device);
 
     if (!groupId.isEmpty()) {
         Room *room = find(groupId);

@@ -29,6 +29,7 @@ signals:
 
 private:
     void add(Device *device);
+    void remove(Device *device);
     void onDeviceChanged(Device *device);
     int sortedPosition(const Device *device, int ignoreRow) const;
 

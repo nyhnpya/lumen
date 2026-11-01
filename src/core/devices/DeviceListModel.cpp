@@ -26,6 +26,7 @@ DeviceListModel::DeviceListModel(DeviceManager *manager, QObject *parent)
     for (Device *d : manager->devices())
         add(d);
     connect(manager, &DeviceManager::deviceAdded, this, &DeviceListModel::add);
+    connect(manager, &DeviceManager::deviceRemoved, this, &DeviceListModel::remove);
 }
 
 int DeviceListModel::rowCount(const QModelIndex &parent) const
@@ -61,6 +62,18 @@ int DeviceListModel::sortedPosition(const Device *device, int ignoreRow) const
             ++pos;
     }
     return pos;
+}
+
+void DeviceListModel::remove(Device *device)
+{
+    const int row = m_rows.indexOf(device);
+    if (row < 0)
+        return;
+    disconnect(device, nullptr, this, nullptr);
+    beginRemoveRows({}, row, row);
+    m_rows.removeAt(row);
+    endRemoveRows();
+    emit countChanged();
 }
 
 void DeviceListModel::add(Device *device)

@@ -37,6 +37,9 @@ constexpr std::array<Config::Field, Config::KeyCount> kFields{ {
 
     { "setupFindTimeoutMs", "Setting lights up", "Find the light on its setup network", "ms", 5'000, 120'000, 1'000, 20'000,
       "After joining a light's setup network, how long to look for the light before giving up and going back." },
+    { "setupLeaveTimeoutMs", "Setting lights up", "Wait for the light to switch networks", "ms", 5'000, 180'000, 1'000, 30'000,
+      "After sending a light your Wi-Fi details, how long to stay on its setup network watching for it to leave. "
+      "If it's still answering after this, it didn't act on them." },
     { "setupReturnTimeoutMs", "Setting lights up", "Rejoin your Wi-Fi", "ms", 5'000, 180'000, 1'000, 45'000,
       "How long to wait for this computer to get back on your Wi-Fi after leaving a light's setup network." },
     { "setupJoinTimeoutMs", "Setting lights up", "Wait for the light on your Wi-Fi", "ms", 15'000, 600'000, 5'000, 120'000,

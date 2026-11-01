@@ -66,6 +66,9 @@ public:
 
     int pendingCount() const { return m_pending.size(); }
 
+    // Drops everything queued or awaiting a reply for `target`, without calling its handlers.
+    void cancel(const Serial &target);
+
 signals:
     void packetSent(const lumen::lifx::Header &header, const QHostAddress &to, quint16 port, int bytes);
     void packetReceived(const lumen::lifx::Packet &packet, const QHostAddress &from, quint16 port);

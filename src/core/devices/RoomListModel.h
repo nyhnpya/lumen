@@ -91,6 +91,8 @@ signals:
 
 private:
     void track(Device *device);
+    void untrack(Device *device);
+    void leaveRoom(Device *device);
     void place(Device *device);
     int insertPosition(const Room *room) const;
     void resortRoom(Room *room);

@@ -67,6 +67,9 @@ public:
     void setLabel(const QString &serial, const QString &label, const Qos &qos);
     Q_INVOKABLE void refresh(const QString &serial);
     Q_INVOKABLE void rescan() { m_discovery->scanNow(); }
+    // Drops a device record, e.g. one left over from a light's setup network. It comes back,
+    // freshly read, if the device is found again.
+    Q_INVOKABLE void forget(const QString &serial);
 
     // Workbench actions.
     // Moves the device to an existing group (room), Reliable. `groupId` is the 32-hex-digit id.
@@ -82,6 +85,7 @@ public:
 
 signals:
     void deviceAdded(lumen::Device *device);
+    void deviceRemoved(lumen::Device *device);   // the object is deleted later
     void countChanged();
     // A Reliable request finished: the device reported the value, or the deadline passed first.
     // Not emitted when a newer request for the same attribute replaces it.

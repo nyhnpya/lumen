@@ -87,6 +87,8 @@ private:
     void onDeviceSeen(const lifx::Serial &serial, const lifx::Endpoint &endpoint);
     bool concernsLight(const lifx::Serial &target) const;
     void finishSetup();
+    void watchDeparture();
+    void goHomeAndWait();
     // Runs `work` on a worker thread and `done` back on this thread, unless this object is gone.
     void offThread(std::function<QString()> work, std::function<void(const QString &error)> done);
 
@@ -105,6 +107,8 @@ private:
     QStringList m_log;
     QTimer m_rescan;                  // GetService while looking for the light
     QTimer m_deadline;
+    QTimer m_watch;                   // LightGet on the setup network while waiting for the light to leave
+    int m_watchMisses = 0;
 };
 
 } // namespace lumen

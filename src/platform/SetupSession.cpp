@@ -209,30 +209,10 @@ void SetupSession::sendWifi(const QString &ssid, const QString &password, int se
     request.await = LanClient::Await::Ack;
     request.timeoutMs = m_config ? m_config->value(Config::ReplyTimeoutMs) : 250;
     request.retries = m_config ? m_config->value(Config::SetAckRetries) : 2;
-    // Either way the light may already be switching networks; give it a moment, then go home.
-    const auto onward = [this] {
-        QTimer::singleShot(2000, this, [this] {
-            returnHome([this] {
-                setState(State::Waiting, tr("Waiting for the light to join “%1”…").arg(m_targetNetwork));
-                m_discovery->scanNow();
-                m_rescan.start();
-                QObject::disconnect(&m_deadline, nullptr, this, nullptr);
-                connect(&m_deadline, &QTimer::timeout, this, [this] {
-                    if (m_state != State::Waiting)
-                        return;
-                    m_rescan.stop();
-                    fail(tr("The light didn't show up on “%1”. If the password was wrong it goes back to its setup "
-                            "network; scan Wi-Fi to check, and try again.").arg(m_targetNetwork), false);
-                });
-                m_deadline.start(m_config ? m_config->value(Config::SetupJoinTimeoutMs) : 120'000);
-            });
-        });
-    };
-    request.onReply = [this, onward](const Packet &) { note(tr("The light acknowledged.")); onward(); };
-    request.onFailure = [this, onward] {
-        note(tr("No acknowledgement. The light may have switched networks already, or it may not accept this "
-                "message over plain UDP."));
-        onward();
+    request.onReply = [this](const Packet &) { note(tr("The light acknowledged.")); watchDeparture(); };
+    request.onFailure = [this] {
+        note(tr("No acknowledgement. It may have switched networks already."));
+        watchDeparture();
     };
     m_client->send(std::move(request));
 }
@@ -248,6 +228,71 @@ void SetupSession::fetchSavedPassword(const QString &ssid)
     }, [this, ssid, password](const QString &error) { emit savedPassword(ssid, *password, error); });
 }
 
+// An acknowledgement only means the message arrived. Stay on the setup network and see whether the
+// light actually leaves it: two unanswered polls in a row mean it's switching networks.
+void SetupSession::watchDeparture()
+{
+    Device *light = m_manager->find(m_serial);
+    if (!light) {
+        goHomeAndWait();
+        return;
+    }
+    setState(State::Sending, tr("Watching for the light to leave its setup network…"));
+    const Serial serial = light->serial();
+    const Endpoint endpoint = light->endpoint();
+    m_watchMisses = 0;
+    QObject::disconnect(&m_watch, nullptr, this, nullptr);
+    connect(&m_watch, &QTimer::timeout, this, [this, serial, endpoint] {
+        LanClient::Request poll;
+        poll.target = serial;
+        poll.endpoint = endpoint;
+        poll.type = +MessageType::LightGet;
+        poll.timeoutMs = 1500;
+        poll.retries = 0;
+        poll.onReply = [this](const Packet &) { m_watchMisses = 0; };
+        poll.onFailure = [this] {
+            if (m_state != State::Sending || ++m_watchMisses < 2)
+                return;
+            m_watch.stop();
+            m_deadline.stop();
+            note(tr("It stopped answering on its setup network, so it's switching to “%1”.").arg(m_targetNetwork));
+            goHomeAndWait();
+        };
+        m_client->send(std::move(poll));
+    });
+    m_watch.start(2000);
+
+    QObject::disconnect(&m_deadline, nullptr, this, nullptr);
+    connect(&m_deadline, &QTimer::timeout, this, [this] {
+        if (m_state != State::Sending)
+            return;
+        m_watch.stop();
+        const int seconds = (m_config ? m_config->value(Config::SetupLeaveTimeoutMs) : 30'000) / 1000;
+        fail(tr("The light acknowledged the details for “%1” but was still on its setup network %2 s later, so it "
+                "didn't act on them.").arg(m_targetNetwork).arg(seconds), true);
+    });
+    m_deadline.start(m_config ? m_config->value(Config::SetupLeaveTimeoutMs) : 30'000);
+}
+
+void SetupSession::goHomeAndWait()
+{
+    returnHome([this] {
+        setState(State::Waiting, tr("Waiting for the light to join “%1”…").arg(m_targetNetwork));
+        m_discovery->scanNow();
+        m_rescan.start();
+        QObject::disconnect(&m_deadline, nullptr, this, nullptr);
+        connect(&m_deadline, &QTimer::timeout, this, [this] {
+            if (m_state != State::Waiting)
+                return;
+            m_rescan.stop();
+            fail(tr("The light left its setup network but didn't show up on “%1”. If it couldn't join (a wrong "
+                    "password, say) it goes back to its setup network: scan Wi-Fi to check, and try again.")
+                     .arg(m_targetNetwork), false);
+        });
+        m_deadline.start(m_config ? m_config->value(Config::SetupJoinTimeoutMs) : 120'000);
+    });
+}
+
 void SetupSession::leave()
 {
     if (m_state != State::Connected && m_state != State::Failed)
@@ -259,6 +304,11 @@ void SetupSession::returnHome(std::function<void()> then)
 {
     m_rescan.stop();
     m_deadline.stop();
+    m_watch.stop();
+    // The record from the setup network (its 172.16 address, default name, no room) is stale once
+    // we leave; the light is read afresh when it turns up on your network.
+    if (Device *light = m_manager->find(m_serial); light && light->endpoint().address == m_setupAddress)
+        m_manager->forget(m_serial);
     const QString home = m_homeNetwork;
     // Rejoin directly when we have the password (the light was given the same network); otherwise
     // drop the light's network and let the system rejoin its preferred one.

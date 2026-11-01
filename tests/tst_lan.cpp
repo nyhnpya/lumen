@@ -321,6 +321,33 @@ private slots:
         QVERIFY(rig.bulbs[0]->state().powered);
     }
 
+    void forgettingAndRediscovering()
+    {
+        Rig rig(2);
+        DeviceListModel list(&rig.manager);
+        RoomListModel rooms(&rig.manager);
+        rig.discovery.start();
+        QTRY_COMPARE(rooms.count(), 2);
+        const QString serial = serialToString(rig.bulbs[1]->serial());
+        QTRY_VERIFY(rig.manager.find(serial) && !rig.manager.find(serial)->label().isEmpty());
+
+        // Forget it mid-request: its pending delivery must not touch the deleted record.
+        rig.bulbs[1]->setIgnoreSets(true);
+        rig.manager.setPower(serial, false);
+        rig.manager.forget(serial);
+        QVERIFY(!rig.manager.find(serial));
+        QCOMPARE(list.count(), 1);
+        QCOMPARE(rooms.count(), 1);
+        QCOMPARE(rooms.deviceCount(), 1);
+        QTest::qWait(600);
+
+        // It comes back, freshly read, the next time it's found.
+        rig.manager.rescan();
+        QTRY_VERIFY(rig.manager.find(serial));
+        QTRY_COMPARE(rooms.count(), 2);
+        QCOMPARE(list.count(), 2);
+    }
+
     void regroupingMovesDeviceToAnotherRoom()
     {
         Rig rig(2);

@@ -31,6 +31,7 @@ public:
         GatewayTimeoutMs,
         // Setting lights up
         SetupFindTimeoutMs,
+        SetupLeaveTimeoutMs,
         SetupReturnTimeoutMs,
         SetupJoinTimeoutMs,
         // Delivery
