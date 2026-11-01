@@ -53,6 +53,8 @@ public:
 
     // Whether an SSID is a LIFX light's setup network, and what it says about the light.
     static std::optional<SetupNetwork> parseSetupNetwork(const QString &ssid);
+    // Whether a setup network's MAC suffix belongs to the light with this serial.
+    static bool matchesSerial(const QString &macSuffix, const QString &serial);
 
 signals:
     void changed();

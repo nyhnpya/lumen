@@ -44,6 +44,16 @@ bool WifiScanner::supported() const
     return platformSupported();
 }
 
+bool WifiScanner::matchesSerial(const QString &macSuffix, const QString &serial)
+{
+    bool serialOk = false, suffixOk = false;
+    const quint32 low = QString(serial).remove(QLatin1Char(':')).right(6).toUInt(&serialOk, 16);
+    const quint32 suffix = macSuffix.toUInt(&suffixOk, 16);
+    if (!serialOk || !suffixOk)
+        return false;
+    return suffix == low || suffix == ((low + 1) & 0xFFFFFF);
+}
+
 std::optional<WifiScanner::SetupNetwork> WifiScanner::parseSetupNetwork(const QString &ssid)
 {
     // "LIFX Color A19 3A1F2B", "LIFX_Mini_W_3a1f2b", "LIFX Z 3A1F2B": LIFX, an optional product, and
@@ -127,9 +137,10 @@ QVariantList WifiScanner::describe(const QList<Network> &networks) const
                            { QStringLiteral("product"), setup->product },
                            { QStringLiteral("macSuffix"), setup->macSuffix },
                            { QStringLiteral("rssi"), n.rssi } };
-        // Serials are "d0:73:d5:a0:fd:51"; the setup network names the last three bytes.
+        // Serials are "d0:73:d5:a0:fd:51"; the setup network names the last three bytes, of either the
+        // serial or the Wi-Fi MAC, which on some models is the serial + 1.
         for (Device *d : m_devices->devices()) {
-            if (d->serialString().remove(QLatin1Char(':')).endsWith(setup->macSuffix)) {
+            if (matchesSerial(setup->macSuffix, d->serialString())) {
                 entry.insert(QStringLiteral("knownSerial"), d->serialString());
                 entry.insert(QStringLiteral("knownLabel"), d->label());
             }

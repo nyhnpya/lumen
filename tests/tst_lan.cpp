@@ -524,6 +524,12 @@ private slots:
         QVERIFY(!WifiScanner::parseSetupNetwork(QStringLiteral("Home WiFi")));
         QVERIFY(!WifiScanner::parseSetupNetwork(QStringLiteral("LIFX Guest")));   // no MAC suffix
         QVERIFY(!WifiScanner::parseSetupNetwork(QStringLiteral("MyLIFX 3A1F2B")));
+
+        // The suffix may be the serial's or the Wi-Fi MAC's (serial + 1), wrapping at three bytes.
+        QVERIFY(WifiScanner::matchesSerial(QStringLiteral("316fae"), QStringLiteral("d0:73:d5:31:6f:ae")));
+        QVERIFY(WifiScanner::matchesSerial(QStringLiteral("316faf"), QStringLiteral("d0:73:d5:31:6f:ae")));
+        QVERIFY(WifiScanner::matchesSerial(QStringLiteral("000000"), QStringLiteral("d0:73:d5:ff:ff:ff")));
+        QVERIFY(!WifiScanner::matchesSerial(QStringLiteral("d46a99"), QStringLiteral("d0:73:d5:d4:6b:b9")));
     }
 
     void readsGatewayDeviceList()
