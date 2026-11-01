@@ -1,0 +1,207 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import LumenApp
+
+// Scenes: capture how the lights look now, and bring it back with a fade. Stored on this computer;
+// syncing with LIFX Cloud (so the LIFX app and Alexa see them) comes later.
+Flickable {
+    id: view
+
+    property bool narrow: false
+    property bool capturing: false
+    // Last apply result per scene id: { done, failed: [labels] }.
+    property var results: ({})
+
+    contentWidth: width
+    contentHeight: column.implicitHeight + topMargin + bottomMargin
+    topMargin: narrow ? 20 : 28
+    bottomMargin: narrow ? 110 : 80
+    boundsBehavior: Flickable.StopAtBounds
+    ScrollBar.vertical: ScrollBar {}
+
+    Connections {
+        target: App.scenes
+        function onApplied(id, done, failed) {
+            const r = Object.assign({}, view.results)
+            r[id] = { done: done, failed: App.scenes.applyFailed }
+            view.results = r
+        }
+    }
+
+    ColumnLayout {
+        id: column
+        width: Math.min(view.width - 2 * (view.narrow ? Theme.gutterNarrow : Theme.gutter), 1240)
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: 28
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: view.narrow ? 1 : 2
+            rowSpacing: 16
+            Column {
+                Layout.fillWidth: true
+                spacing: 4
+                Text {
+                    text: (App.scenes.count + (App.scenes.count === 1 ? " scene" : " scenes") + " · stored on this computer").toUpperCase()
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.letterSpacing: 1.4
+                }
+                Text {
+                    text: "Scenes"
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: view.narrow ? 32 : Theme.sizeH1
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: -0.8
+                }
+            }
+            Row {
+                Layout.alignment: Qt.AlignBottom | (view.narrow ? Qt.AlignLeft : Qt.AlignRight)
+                spacing: 8
+                LumenButton {
+                    text: "Sync with LIFX Cloud"
+                    enabled: false
+                    ToolTip.visible: hovered
+                    ToolTip.text: "Comes with LIFX Cloud support"
+                }
+                LumenButton {
+                    kind: "primary"
+                    text: "Capture current lights"
+                    enabled: !view.capturing && App.devices.count > 0
+                    onClicked: { view.capturing = true; sceneName.forceActiveFocus() }
+                }
+            }
+        }
+
+        // Capture: name, rooms, fade.
+        Panel {
+            Layout.fillWidth: true
+            visible: view.capturing
+            ColumnLayout {
+                width: parent.width
+                spacing: 14
+                Text {
+                    text: "NEW SCENE FROM THE LIGHTS AS THEY ARE NOW"
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.weight: Font.Medium
+                    font.letterSpacing: 1.4
+                }
+                LumenField {
+                    id: sceneName
+                    Layout.fillWidth: true
+                    placeholderText: "Name, e.g. Evening"
+                    onAccepted: captureButton.clicked()
+                }
+                Column {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Text {
+                        text: "Rooms"
+                        color: Theme.muted
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+                    Flow {
+                        id: roomChips
+                        width: parent.width
+                        spacing: 8
+                        property var picked: []   // group ids; empty means every room
+                        Chip {
+                            text: "Every room"
+                            selected: roomChips.picked.length === 0
+                            onClicked: roomChips.picked = []
+                        }
+                        Repeater {
+                            model: App.rooms
+                            delegate: Chip {
+                                required property var room
+                                text: room.name
+                                selected: roomChips.picked.includes(room.groupId)
+                                onClicked: roomChips.picked = selected ? roomChips.picked.filter(g => g !== room.groupId)
+                                                                     : roomChips.picked.concat([room.groupId])
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    spacing: 10
+                    Text {
+                        text: "Fade"
+                        color: Theme.muted
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+                    NumberField { id: fade; value: 500; from: 0; to: 60000; step: 250 }
+                    Text {
+                        text: "ms"
+                        color: Theme.muted
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+                }
+                RowLayout {
+                    spacing: 8
+                    LumenButton {
+                        id: captureButton
+                        kind: "primary"
+                        text: "Capture"
+                        onClicked: {
+                            App.scenes.capture(sceneName.text, roomChips.picked, fade.value)
+                            sceneName.text = ""
+                            roomChips.picked = []
+                            view.capturing = false
+                        }
+                    }
+                    LumenButton { kind: "ghost"; text: "Cancel"; onClicked: view.capturing = false }
+                }
+            }
+        }
+
+        Text {
+            visible: App.scenes.count === 0 && !view.capturing
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: "No scenes yet. Set the lights the way you like them, then Capture current lights."
+            color: Theme.faint
+            font.family: Theme.fontBody
+            font.pixelSize: Theme.sizeBody
+        }
+
+        // Cards: as many 260px+ columns as fit.
+        Item {
+            Layout.fillWidth: true
+            implicitHeight: cards.height
+            Flow {
+                id: cards
+                width: parent.width
+                readonly property int gap: 16
+                readonly property int columns: view.narrow ? 1 : Math.max(1, Math.floor((width + gap) / (260 + gap)))
+                readonly property real cellWidth: (width - (columns - 1) * gap) / columns
+                spacing: gap
+
+                Repeater {
+                    model: App.scenes
+                    delegate: SceneCard {
+                        width: cards.cellWidth
+                        result: view.results[sceneId]
+                    }
+                }
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: "Scenes are kept on this computer and applied over your network with Reliable delivery: colour first, "
+                  + "then each light fades on. Syncing with LIFX Cloud, so the LIFX app and Alexa can use them, comes later."
+            color: Theme.faint
+            font.family: Theme.fontBody
+            font.pixelSize: Theme.sizeMeta
+        }
+    }
+}

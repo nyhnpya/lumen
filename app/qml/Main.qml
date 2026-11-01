@@ -47,9 +47,8 @@ ApplicationWindow {
             selectedSerial: drawer.opened && drawer.device ? drawer.device.serial : ""
             onOpenDevice: device => { drawer.device = device; drawer.open() }
         }
-        PlaceholderView {
-            title: "Scenes"
-            detail: "Lumen scenes with per-bulb transitions, synced with LIFX Cloud so Alexa and the LIFX app can use them. Coming in step 5."
+        ScenesView {
+            narrow: window.narrow
         }
         WorkbenchView {
             id: workbench

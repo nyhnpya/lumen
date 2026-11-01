@@ -6,6 +6,7 @@
 #include "lifx/LanClient.h"
 #include "integrations/AttGateway.h"
 #include "lifx/PacketLog.h"
+#include "scenes/SceneStore.h"
 #include "SetupCodes.h"
 #include "SetupSession.h"
 #include "WifiScanner.h"
@@ -16,6 +17,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QStandardPaths>
 #include <QQuickWindow>
 #include <QTimer>
 
@@ -25,6 +27,13 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName(QStringLiteral("Lumen"));
     QGuiApplication::setOrganizationName(QStringLiteral("Federated Designs"));
     QGuiApplication::setOrganizationDomain(QStringLiteral("federateddesigns.com"));
+
+    // Development: --sandbox keeps settings, scenes and logs apart from the real ones. Checked
+    // before anything reads them.
+    if (QCoreApplication::arguments().contains(QStringLiteral("--sandbox"))) {
+        QStandardPaths::setTestModeEnabled(true);
+        QGuiApplication::setOrganizationName(QStringLiteral("Federated Designs Sandbox"));
+    }
 
     QCommandLineParser parser;
     parser.addHelpOption();
@@ -40,7 +49,8 @@ int main(int argc, char *argv[])
                                        QStringLiteral("Development: wait this long before the screenshot."),
                                        QStringLiteral("ms"), QStringLiteral("4000"));
     QCommandLineOption size(QStringLiteral("size"), QStringLiteral("Window size, WxH."), QStringLiteral("WxH"));
-    parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size });
+    QCommandLineOption sandbox(QStringLiteral("sandbox"), QStringLiteral("Development: keep settings and data apart from the real ones."));
+    parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size, sandbox });
     parser.process(app);
 
     lumen::lifx::LanClient client;
@@ -62,6 +72,8 @@ int main(int argc, char *argv[])
     lumen::WifiScanner wifi(&manager, &config);
     lumen::AttGateway gateway(&config, true);
     lumen::SetupSession setup(&manager, &discovery, &client, &config);
+    lumen::SceneStore scenes(&manager, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                           + QStringLiteral("/scenes.json"));
     lumen::SetupCodes setupCodes(lumen::SecretStore::system(QStringLiteral("com.federateddesigns.lumen.setup-codes")), true);
     QObject::connect(&manager, &lumen::DeviceManager::deviceAdded, &setupCodes,
                      [&](lumen::Device *d) { setupCodes.adopt(d->serialString()); });
@@ -87,6 +99,7 @@ int main(int argc, char *argv[])
         backends->setProperty("gateway", QVariant::fromValue(&gateway));
         backends->setProperty("setupCodes", QVariant::fromValue(&setupCodes));
         backends->setProperty("setup", QVariant::fromValue(&setup));
+        backends->setProperty("scenes", QVariant::fromValue(&scenes));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

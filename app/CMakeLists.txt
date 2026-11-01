@@ -39,6 +39,8 @@ qt_add_qml_module(lumen
         qml/Inspector.qml
         qml/PacketLogPanel.qml
         qml/SettingsView.qml
+        qml/ScenesView.qml
+        qml/SceneCard.qml
         qml/SetupNetworks.qml
         qml/SetupCodeRow.qml
         qml/SetupWizard.qml
