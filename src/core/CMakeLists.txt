@@ -6,6 +6,7 @@ qt_add_library(lumen_core STATIC
     lifx/Discovery.h lifx/Discovery.cpp
     lifx/Products.h lifx/Products.cpp
     lifx/Color.h lifx/Color.cpp
+    lifx/PacketLog.h lifx/PacketLog.cpp
     devices/Device.h devices/Device.cpp
     devices/DeviceManager.h devices/DeviceManager.cpp
     devices/DeviceListModel.h devices/DeviceListModel.cpp

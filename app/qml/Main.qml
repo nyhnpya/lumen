@@ -70,7 +70,7 @@ ApplicationWindow {
         onOpenInWorkbench: device => {
             close()
             rail.current = 2
-            workbench.show(device.serial)
+            workbench.show(device)
         }
     }
 

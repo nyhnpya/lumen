@@ -7,6 +7,7 @@ QtObject {
     property var manager     // DeviceManager
     property var devices     // DeviceListModel
     property var rooms       // RoomListModel
+    property var packetLog   // PacketLog: every message sent and received, for the Workbench
 
     // One-line state for a device, as shown under its name.
     function describe(d) {

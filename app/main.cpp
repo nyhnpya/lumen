@@ -4,6 +4,7 @@
 #include "devices/RoomListModel.h"
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
+#include "lifx/PacketLog.h"
 
 #include <QCommandLineParser>
 #include <QDirIterator>
@@ -50,6 +51,7 @@ int main(int argc, char *argv[])
     lumen::DeviceManager manager(&client, &discovery, &config);
     lumen::DeviceListModel devices(&manager);
     lumen::RoomListModel rooms(&manager);
+    lumen::lifx::PacketLog packetLog(&client, &config);
 
     // The mockup's typefaces, bundled so every platform looks the same.
     for (QDirIterator it(QStringLiteral(":/lumen/fonts"), { QStringLiteral("*.ttf") }); it.hasNext();) {
@@ -66,6 +68,7 @@ int main(int argc, char *argv[])
         backends->setProperty("manager", QVariant::fromValue(&manager));
         backends->setProperty("devices", QVariant::fromValue(&devices));
         backends->setProperty("rooms", QVariant::fromValue(&rooms));
+        backends->setProperty("packetLog", QVariant::fromValue(&packetLog));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

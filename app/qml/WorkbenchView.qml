@@ -1,74 +1,103 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import LumenApp
 
-// Interim Workbench: every device with its LAN details, until step 4's table, inspector and packet log.
-ListView {
-    id: list
+// Workbench: every device on the LAN, one inspected in detail, and the live packet log.
+Flickable {
+    id: view
 
     property bool narrow: false
-    property string highlightSerial
+    property var selected: null
 
-    leftMargin: Math.max(narrow ? Theme.gutterNarrow : Theme.gutter, (width - 900) / 2)
-    rightMargin: leftMargin
-    topMargin: 28
-    bottomMargin: narrow ? 110 : 32
-    spacing: 8
-    clip: true
-    model: App.devices
-    currentIndex: -1
+    // Called from Home's "Open in Workbench".
+    function show(device) { selected = device }
+
+    contentWidth: width
+    contentHeight: column.implicitHeight + topMargin + bottomMargin
+    topMargin: narrow ? 20 : 28
+    bottomMargin: narrow ? 110 : 80
+    boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
-    header: Item {
-        width: list.width - list.leftMargin - list.rightMargin
-        height: 96
-        Column {
-            spacing: 4
-            Text {
-                text: "LAN · " + App.devices.count + (App.devices.count === 1 ? " DEVICE" : " DEVICES") + " ANSWERED"
-                color: Theme.muted
-                font.family: Theme.fontBody
-                font.pixelSize: Theme.sizeEyebrow
-                font.letterSpacing: 1.4
+    // Inspect something as soon as there is something.
+    Connections {
+        target: App.devices
+        function onCountChanged() { if (!view.selected) view.selectFirst() }
+    }
+    function selectFirst() {
+        if (App.devices.count > 0)
+            selected = App.devices.data(App.devices.index(0, 0), Qt.UserRole + 1)
+    }
+    Component.onCompleted: selectFirst()
+
+    ColumnLayout {
+        id: column
+        width: Math.min(view.width - 2 * (view.narrow ? Theme.gutterNarrow : Theme.gutter), 1240)
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: 28
+
+        RowLayout {
+            Layout.fillWidth: true
+            Column {
+                Layout.fillWidth: true
+                spacing: 4
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    text: ("LAN · " + App.devices.count + (App.devices.count === 1 ? " device" : " devices") + " answered GetService"
+                           + (App.rooms.offlineCount ? " · " + App.rooms.offlineCount + " not responding" : "")).toUpperCase()
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.letterSpacing: 1.4
+                }
+                Text {
+                    text: "Workbench"
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: view.narrow ? 32 : Theme.sizeH1
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: -0.8
+                }
             }
-            Text {
-                text: "Workbench"
-                color: Theme.text
-                font.family: Theme.fontDisplay
-                font.pixelSize: list.narrow ? 32 : Theme.sizeH1
-                font.weight: Font.DemiBold
+            LumenButton {
+                Layout.alignment: Qt.AlignBottom
+                text: "Rescan network"
+                onClicked: App.manager.rescan()
             }
         }
-    }
 
-    section.property: "group"
-    section.delegate: Item {
-        required property string section
-        width: list.width - list.leftMargin - list.rightMargin
-        height: 44
-        Text {
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 6
-            text: parent.section
-            color: Theme.text
-            font.family: Theme.fontDisplay
-            font.pixelSize: Theme.sizeH2
-            font.weight: Font.DemiBold
-        }
-    }
+        // Table on the left, inspector and log on the right; stacked below 960 px.
+        GridLayout {
+            Layout.fillWidth: true
+            columns: column.width >= 960 ? 2 : 1
+            columnSpacing: 20
+            rowSpacing: 20
 
-    delegate: DeviceRow {
-        width: list.width - list.leftMargin - list.rightMargin
-        border.color: device.serial === list.highlightSerial ? Theme.accent : Theme.line
-        onPowerToggled: on => App.manager.setPower(device.serial, on)
-    }
+            DeviceTable {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 135
+                Layout.alignment: Qt.AlignTop
+                selected: view.selected
+                onPicked: d => view.selected = d
+            }
 
-    function show(serial) {
-        highlightSerial = serial
-        for (let i = 0; i < count; ++i) {
-            if (App.devices.data(App.devices.index(i, 0), Qt.UserRole + 4) === serial) {
-                positionViewAtIndex(i, ListView.Center)
-                return
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 100
+                Layout.alignment: Qt.AlignTop
+                spacing: 20
+
+                Loader {
+                    Layout.fillWidth: true
+                    active: !!view.selected
+                    sourceComponent: Inspector { device: view.selected }
+                }
+                PacketLogPanel {
+                    Layout.fillWidth: true
+                    device: view.selected
+                }
             }
         }
     }

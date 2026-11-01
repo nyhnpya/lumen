@@ -70,7 +70,8 @@ void FakeBulb::handle(const Packet &packet, const QHostAddress &from, quint16 po
     const auto type = static_cast<MessageType>(h.type);
     const bool isSet = type == MessageType::SetPower || type == MessageType::SetLabel
         || type == MessageType::SetLocation || type == MessageType::SetGroup
-        || type == MessageType::LightSetColor || type == MessageType::LightSetPower;
+        || type == MessageType::LightSetColor || type == MessageType::LightSetPower
+        || type == MessageType::LightSetWaveform || type == MessageType::SetReboot;
 
     // Apply sets first; then answer gets always, and sets only when a response was asked for.
     switch (m_ignoreSets && isSet ? MessageType::Acknowledgement : type) {
@@ -94,6 +95,12 @@ void FakeBulb::handle(const Packet &packet, const QHostAddress &from, quint16 po
     case MessageType::LightSetColor:
         if (const auto c = decodeSetColor(packet.payload))
             m_state.color = *c;
+        break;
+    case MessageType::LightSetWaveform:
+        ++m_state.waveforms;   // transient, so the colour is unchanged afterwards
+        break;
+    case MessageType::SetReboot:
+        ++m_state.reboots;
         break;
     default:
         break;
@@ -124,6 +131,12 @@ void FakeBulb::handle(const Packet &packet, const QHostAddress &from, quint16 po
     case MessageType::GetVersion:
         reply(h, from, port, MessageType::StateVersion, encodeVersion({ 1, m_state.product }));
         break;
+    case MessageType::GetInfo: {
+        const quint64 uptimeNs = quint64(m_clock.elapsed()) * 1'000'000 + 3ull * 86'400'000'000'000;   // "up 3 days"
+        reply(h, from, port, MessageType::StateInfo,
+              encodeInfo({ quint64(QDateTime::currentMSecsSinceEpoch()) * 1'000'000, uptimeNs, 0 }));
+        break;
+    }
     case MessageType::GetLocation:
     case MessageType::SetLocation:
         reply(h, from, port, MessageType::StateLocation, encodeMembership(m_state.location));
@@ -137,6 +150,7 @@ void FakeBulb::handle(const Packet &packet, const QHostAddress &from, quint16 po
         break;
     case MessageType::LightGet:
     case MessageType::LightSetColor:
+    case MessageType::LightSetWaveform:
         reply(h, from, port, MessageType::LightState,
               encodeLightState({ m_state.color, m_state.powered, m_state.label }));
         break;

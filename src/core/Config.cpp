@@ -44,6 +44,13 @@ constexpr std::array<Config::Field, Config::KeyCount> kFields{ {
       "Lights round what they are sent." },
     { "kelvinTolerance", "Confirmation", "White temperature match", "K", 0, 500, 10, 50,
       "How close the reported white temperature must be to count as confirmed." },
+
+    { "packetLogLimit", "Workbench", "Packet log length", "messages", 100, 20'000, 100, 2'000,
+      "How many messages the Workbench packet log keeps. Older ones are dropped." },
+    { "identifyCycles", "Workbench", "Identify pulses", "pulses", 1, 20, 1, 3,
+      "How many times a light pulses when you press Identify." },
+    { "identifyPeriodMs", "Workbench", "Identify pulse length", "ms", 100, 5'000, 50, 600,
+      "Length of each Identify pulse." },
 } };
 
 } // namespace

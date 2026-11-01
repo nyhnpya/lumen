@@ -65,6 +65,17 @@ public:
                   int durationMs, const Qos &qos);
     void setLabel(const QString &serial, const QString &label, const Qos &qos);
     Q_INVOKABLE void refresh(const QString &serial);
+    Q_INVOKABLE void rescan() { m_discovery->scanNow(); }
+
+    // Workbench actions.
+    // Moves the device to an existing group (room), Reliable. `groupId` is the 32-hex-digit id.
+    Q_INVOKABLE void setGroup(const QString &serial, const QString &groupId, const QString &groupLabel);
+    // Pulses the light a few times (configurable) and returns it to its colour.
+    Q_INVOKABLE void identify(const QString &serial);
+    Q_INVOKABLE void reboot(const QString &serial);
+    // Read-only messages the Workbench can send by hand; the reply shows up in the packet log.
+    Q_INVOKABLE QVariantList rawMessages() const;
+    Q_INVOKABLE void sendRaw(const QString &serial, int type);
 
 signals:
     void deviceAdded(lumen::Device *device);
@@ -97,6 +108,7 @@ private:
     bool stillWanted(const Device *device, Attribute attribute, int id) const;
     QByteArray setPayload(const Device *device, Attribute attribute, int durationMs) const;
     void markResponsive(Device *device);
+    void compareFirmware(quint32 productId);
     void markMissed(Device *device);
     void applyConfig();
     int fade(int durationMs) const { return durationMs < 0 ? m_config->value(Config::FadeMs) : durationMs; }

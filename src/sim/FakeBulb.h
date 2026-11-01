@@ -30,6 +30,8 @@ public:
         quint16 firmwareMajor = 3;
         quint16 firmwareMinor = 90;
         float signalMilliwatts = 1.6e-6f;   // about -58 dBm
+        int waveforms = 0;                  // LightSetWaveform messages received (identify)
+        int reboots = 0;
     };
 
     explicit FakeBulb(const lifx::Serial &serial, QObject *parent = nullptr);

@@ -43,16 +43,25 @@ class Device : public QObject
     Q_PROPERTY(int kelvinMin READ kelvinMin NOTIFY changed)
     Q_PROPERTY(int kelvinMax READ kelvinMax NOTIFY changed)
     Q_PROPERTY(QString firmware READ firmware NOTIFY changed)
+    // Behind the newest firmware seen on another device of the same product in this home.
+    Q_PROPERTY(bool firmwareBehind READ firmwareBehind NOTIFY changed)
+    Q_PROPERTY(QString newestFirmware READ newestFirmware NOTIFY changed)
+    Q_PROPERTY(int port READ port NOTIFY changed)
     Q_PROPERTY(QString group READ group NOTIFY changed)
     Q_PROPERTY(QString groupId READ groupId NOTIFY changed)
     Q_PROPERTY(QString location READ location NOTIFY changed)
     Q_PROPERTY(QString locationId READ locationId NOTIFY changed)
     Q_PROPERTY(int rssi READ rssi NOTIFY changed)                // dBm, 0 until known
     Q_PROPERTY(QDateTime lastSeen READ lastSeen NOTIFY changed)
+    Q_PROPERTY(QDateTime firmwareBuild READ firmwareBuild NOTIFY changed)
+    // Uptime as reported, and when: add the time since `uptimeSampledAt` for a live figure.
+    Q_PROPERTY(qint64 uptimeMs READ uptimeMs NOTIFY changed)
+    Q_PROPERTY(QDateTime uptimeSampledAt READ uptimeSampledAt NOTIFY changed)
+    Q_PROPERTY(bool groupPending READ groupPending NOTIFY changed)
 
 public:
     // What a control request can change; each has its own keep-last delivery.
-    enum class Attribute { Power, Color, Label, Count };
+    enum class Attribute { Power, Color, Label, Group, Count };
 
     Device(const lifx::Serial &serial, const lifx::Endpoint &endpoint, QObject *parent = nullptr);
 
@@ -60,6 +69,7 @@ public:
     QString serialString() const { return lifx::serialToString(m_serial); }
     const lifx::Endpoint &endpoint() const { return m_endpoint; }
     QString address() const { return m_endpoint.address.toString(); }
+    int port() const { return m_endpoint.port; }
 
     QString label() const { return m_label; }
     bool online() const { return m_online; }
@@ -85,6 +95,8 @@ public:
     int kelvinMin() const { return m_product.kelvinMin; }
     int kelvinMax() const { return m_product.kelvinMax; }
     QString firmware() const { return m_firmware; }
+    bool firmwareBehind() const { return !m_newestFirmware.isEmpty() && m_newestFirmware != m_firmware; }
+    QString newestFirmware() const { return m_newestFirmware; }
     QString group() const { return m_group.label; }
     QString groupId() const { return QString::fromLatin1(m_group.id.toHex()); }
     QString location() const { return m_location.label; }
@@ -92,6 +104,10 @@ public:
     int rssi() const { return m_rssi; }
     QDateTime lastSeen() const { return m_lastSeen; }
     QString lastFailure() const { return m_lastFailure; }
+    QDateTime firmwareBuild() const { return m_firmwareBuild; }
+    qint64 uptimeMs() const { return m_uptimeMs; }
+    QDateTime uptimeSampledAt() const { return m_uptimeSampledAt; }
+    bool groupPending() const { return m_desiredGroup.has_value(); }
 
 signals:
     void changed();
@@ -107,16 +123,22 @@ private:
     lifx::Hsbk m_color;
     lifx::Product m_product;
     QString m_firmware;
+    quint32 m_firmwareVersion = 0;   // major << 16 | minor, for comparing
+    QString m_newestFirmware;        // set by DeviceManager when another device of this product is newer
     lifx::Membership m_group;
     lifx::Membership m_location;
     int m_rssi = 0;
     QDateTime m_lastSeen;
+    QDateTime m_firmwareBuild;
+    qint64 m_uptimeMs = -1;
+    QDateTime m_uptimeSampledAt;
 
     // Requested values the device hasn't confirmed yet. Cleared when State matches, or when a
     // Reliable request runs out of time; never by sending the request.
     std::optional<bool> m_desiredPower;
     std::optional<lifx::Hsbk> m_desiredColor;
     std::optional<QString> m_desiredLabel;
+    std::optional<lifx::Membership> m_desiredGroup;
     QString m_lastFailure;
 
     // Delivery bookkeeping for each attribute, owned by DeviceManager.

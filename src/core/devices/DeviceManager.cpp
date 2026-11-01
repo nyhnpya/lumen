@@ -1,6 +1,7 @@
 #include "DeviceManager.h"
 
 #include <QStringList>
+#include <QVariantMap>
 
 #include <algorithm>
 #include <cmath>
@@ -33,6 +34,7 @@ MessageType setMessage(Device::Attribute a)
     switch (a) {
     case Device::Attribute::Power: return MessageType::LightSetPower;
     case Device::Attribute::Color: return MessageType::LightSetColor;
+    case Device::Attribute::Group: return MessageType::SetGroup;
     default: return MessageType::SetLabel;
     }
 }
@@ -123,12 +125,24 @@ void DeviceManager::applyState(Device *d, const Packet &packet)
             d->m_location = *m;
         break;
     case MessageType::StateVersion:
-        if (const auto v = decodeVersion(p))
+        if (const auto v = decodeVersion(p)) {
             d->m_product = lookupProduct(v->vendor, v->product);
+            compareFirmware(d->m_product.pid);
+        }
         break;
     case MessageType::StateHostFirmware:
-        if (const auto f = decodeHostFirmware(p))
+        if (const auto f = decodeHostFirmware(p)) {
             d->m_firmware = QStringLiteral("%1.%2").arg(f->major).arg(f->minor, 2, 10, QLatin1Char('0'));
+            d->m_firmwareVersion = quint32(f->major) << 16 | f->minor;
+            d->m_firmwareBuild = QDateTime::fromMSecsSinceEpoch(qint64(f->build / 1'000'000));
+            compareFirmware(d->m_product.pid);
+        }
+        break;
+    case MessageType::StateInfo:
+        if (const auto i = decodeInfo(p)) {
+            d->m_uptimeMs = qint64(i->uptime / 1'000'000);
+            d->m_uptimeSampledAt = QDateTime::currentDateTime();
+        }
         break;
     case MessageType::StateWifiInfo:
         if (const auto rssi = decodeWifiRssi(p))
@@ -158,6 +172,7 @@ void DeviceManager::settleConfirmed(Device *d)
                                                               m_config->value(Config::ColorTolerancePermille),
                                                               m_config->value(Config::KelvinTolerance)));
     confirm(d->m_desiredLabel, d->m_desiredLabel == d->m_label);
+    confirm(d->m_desiredGroup, d->m_desiredGroup && d->m_desiredGroup->id == d->m_group.id);
 }
 
 void DeviceManager::query(Device *device, MessageType type, LanClient::ReplyHandler onReply,
@@ -184,6 +199,7 @@ void DeviceManager::queryAll(Device *d)
     queryLight(d);
     d->m_lastWifiPoll = m_clock.elapsed();
     query(d, MessageType::GetWifiInfo);
+    query(d, MessageType::GetInfo);
 }
 
 void DeviceManager::queryLight(Device *d)
@@ -201,6 +217,30 @@ void DeviceManager::pollTick()
         if (d->m_online && now - d->m_lastWifiPoll >= m_config->value(Config::WifiPollIntervalMs)) {
             d->m_lastWifiPoll = now;
             query(d, MessageType::GetWifiInfo);
+            query(d, MessageType::GetInfo);
+        }
+    }
+}
+
+// Flags devices running older firmware than another device of the same product.
+void DeviceManager::compareFirmware(quint32 productId)
+{
+    if (!productId)
+        return;
+    const Device *newest = nullptr;
+    for (const Device *d : std::as_const(m_ordered)) {
+        if (d->m_product.pid == productId && d->m_firmwareVersion && (!newest || d->m_firmwareVersion > newest->m_firmwareVersion))
+            newest = d;
+    }
+    if (!newest)
+        return;
+    for (Device *d : std::as_const(m_ordered)) {
+        if (d->m_product.pid != productId || !d->m_firmwareVersion)
+            continue;
+        const QString value = d->m_firmwareVersion < newest->m_firmwareVersion ? newest->m_firmware : QString();
+        if (d->m_newestFirmware != value) {
+            d->m_newestFirmware = value;
+            emit d->changed();
         }
     }
 }
@@ -345,6 +385,85 @@ void DeviceManager::refresh(const QString &serial)
         queryAll(d);
 }
 
+void DeviceManager::setGroup(const QString &serial, const QString &groupId, const QString &groupLabel)
+{
+    Device *d = find(serial);
+    const QByteArray id = QByteArray::fromHex(groupId.toLatin1());
+    if (!d || id.size() != 16)
+        return;
+    // updated_at decides which label wins when devices disagree, so stamp it now.
+    d->m_desiredGroup = Membership{ id, groupLabel, quint64(QDateTime::currentMSecsSinceEpoch()) * 1'000'000 };
+    startWrite(d, Attribute::Group, 0, reliable());
+}
+
+void DeviceManager::identify(const QString &serial)
+{
+    Device *d = find(serial);
+    if (!d)
+        return;
+    // Pulse towards dark on a bright light and towards full on a dim one, so it's visible either way.
+    WaveformRequest w;
+    w.color = d->m_color;
+    w.color.brightness = d->m_color.brightness > 32768 ? 0 : 65535;
+    w.periodMs = quint32(m_config->value(Config::IdentifyPeriodMs));
+    w.cycles = float(m_config->value(Config::IdentifyCycles));
+
+    LanClient::Request request;
+    request.target = d->m_serial;
+    request.endpoint = d->m_endpoint;
+    request.type = +MessageType::LightSetWaveform;
+    request.payload = encodeSetWaveform(w);
+    request.await = LanClient::Await::Ack;
+    request.timeoutMs = m_config->value(Config::ReplyTimeoutMs);
+    request.retries = m_config->value(Config::SetAckRetries);
+    request.onReply = [this, d](const Packet &) { markResponsive(d); };
+    m_client->send(std::move(request));
+}
+
+void DeviceManager::reboot(const QString &serial)
+{
+    Device *d = find(serial);
+    if (!d)
+        return;
+    LanClient::Request request;
+    request.target = d->m_serial;
+    request.endpoint = d->m_endpoint;
+    request.type = +MessageType::SetReboot;
+    request.await = LanClient::Await::Ack;
+    request.timeoutMs = m_config->value(Config::ReplyTimeoutMs);
+    request.retries = m_config->value(Config::SetAckRetries);
+    m_client->send(std::move(request));
+}
+
+QVariantList DeviceManager::rawMessages() const
+{
+    QVariantList out;
+    for (MessageType t : { MessageType::LightGet, MessageType::GetService, MessageType::GetHostFirmware,
+                           MessageType::GetWifiInfo, MessageType::GetInfo, MessageType::GetLabel,
+                           MessageType::GetVersion, MessageType::GetLocation, MessageType::GetGroup,
+                           MessageType::LightGetPower, MessageType::EchoRequest }) {
+        out << QVariantMap{ { QStringLiteral("type"), +t }, { QStringLiteral("name"), messageName(+t) } };
+    }
+    return out;
+}
+
+void DeviceManager::sendRaw(const QString &serial, int type)
+{
+    Device *d = find(serial);
+    if (!d || !expectedReply(quint16(type)))
+        return;
+    LanClient::Request request;
+    request.target = d->m_serial;
+    request.endpoint = d->m_endpoint;
+    request.type = quint16(type);
+    if (type == +MessageType::EchoRequest)
+        request.payload = QByteArray("lumen workbench echo").leftJustified(64, '\0');
+    request.timeoutMs = m_config->value(Config::ReplyTimeoutMs);
+    request.retries = m_config->value(Config::ReadRetries);
+    request.onReply = [this, d](const Packet &) { markResponsive(d); };
+    m_client->send(std::move(request));
+}
+
 void DeviceManager::startWrite(Device *d, Attribute a, int durationMs, const Qos &qos)
 {
     Device::Write &w = d->m_writes[slot(a)];
@@ -381,6 +500,7 @@ bool DeviceManager::stillWanted(const Device *d, Attribute a, int id) const
     case Attribute::Power: return d->m_desiredPower.has_value();
     case Attribute::Color: return d->m_desiredColor.has_value();
     case Attribute::Label: return d->m_desiredLabel.has_value();
+    case Attribute::Group: return d->m_desiredGroup.has_value();
     case Attribute::Count: break;
     }
     return false;
@@ -392,6 +512,7 @@ QByteArray DeviceManager::setPayload(const Device *d, Attribute a, int durationM
     case Attribute::Power: return encodeLightSetPower(d->m_desiredPower.value_or(d->m_powered), quint32(durationMs));
     case Attribute::Color: return encodeSetColor(d->m_desiredColor.value_or(d->m_color), quint32(durationMs));
     case Attribute::Label: return encodeLabel(d->m_desiredLabel.value_or(d->m_label));
+    case Attribute::Group: return encodeMembership(d->m_desiredGroup.value_or(d->m_group));
     case Attribute::Count: break;
     }
     return {};
@@ -431,7 +552,8 @@ void DeviceManager::readBack(Device *d, Attribute a, int id)
     d->m_lastPolled = m_clock.elapsed();
     // applyState has already run by the time onReply does: if the State matched, the request is
     // settled and attempt() returns at once; otherwise the device didn't take it, so send again.
-    query(d, MessageType::LightGet, [this, d, a, id](const Packet &) { attempt(d, a, id); },
+    const MessageType get = a == Attribute::Group ? MessageType::GetGroup : MessageType::LightGet;
+    query(d, get, [this, d, a, id](const Packet &) { attempt(d, a, id); },
           [this, d, a, id] { markMissed(d); attempt(d, a, id); });
 }
 
@@ -441,6 +563,7 @@ void DeviceManager::fail(Device *d, Attribute a)
     case Attribute::Power: d->m_lastFailure = *d->m_desiredPower ? tr("Didn't turn on") : tr("Didn't turn off"); break;
     case Attribute::Color: d->m_lastFailure = tr("Didn't change colour"); break;
     case Attribute::Label: d->m_lastFailure = tr("Didn't take the new name"); break;
+    case Attribute::Group: d->m_lastFailure = tr("Didn't move to %1").arg(d->m_desiredGroup->label); break;
     case Attribute::Count: return;
     }
     clearDesired(d, a);
@@ -454,6 +577,7 @@ void DeviceManager::clearDesired(Device *d, Attribute a)
     case Attribute::Power: d->m_desiredPower.reset(); break;
     case Attribute::Color: d->m_desiredColor.reset(); break;
     case Attribute::Label: d->m_desiredLabel.reset(); break;
+    case Attribute::Group: d->m_desiredGroup.reset(); break;
     case Attribute::Count: break;
     }
 }

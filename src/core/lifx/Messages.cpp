@@ -50,7 +50,8 @@ QString messageName(quint16 type)
         { 2, "GetService" }, { 3, "StateService" }, { 14, "GetHostFirmware" }, { 15, "StateHostFirmware" },
         { 16, "GetWifiInfo" }, { 17, "StateWifiInfo" }, { 20, "GetPower" }, { 21, "SetPower" },
         { 22, "StatePower" }, { 23, "GetLabel" }, { 24, "SetLabel" }, { 25, "StateLabel" },
-        { 32, "GetVersion" }, { 33, "StateVersion" }, { 45, "Acknowledgement" }, { 48, "GetLocation" },
+        { 32, "GetVersion" }, { 33, "StateVersion" }, { 34, "GetInfo" }, { 35, "StateInfo" },
+        { 38, "SetReboot" }, { 45, "Acknowledgement" }, { 48, "GetLocation" },
         { 49, "SetLocation" }, { 50, "StateLocation" }, { 51, "GetGroup" }, { 52, "SetGroup" },
         { 53, "StateGroup" }, { 58, "EchoRequest" }, { 59, "EchoResponse" }, { 101, "LightGet" },
         { 102, "LightSetColor" }, { 103, "LightSetWaveform" }, { 107, "LightState" },
@@ -70,6 +71,7 @@ quint16 expectedReply(quint16 request)
     case T::GetPower: case T::SetPower: return +T::StatePower;
     case T::GetLabel: case T::SetLabel: return +T::StateLabel;
     case T::GetVersion: return +T::StateVersion;
+    case T::GetInfo: return +T::StateInfo;
     case T::GetLocation: case T::SetLocation: return +T::StateLocation;
     case T::GetGroup: case T::SetGroup: return +T::StateGroup;
     case T::EchoRequest: return +T::EchoResponse;
@@ -125,6 +127,27 @@ QByteArray encodeStateService(const StateService &s)
     QByteArray out(5, '\0');
     bytes(out)[0] = s.service;
     qToLittleEndian<quint32>(s.port, bytes(out) + 1);
+    return out;
+}
+
+QByteArray encodeInfo(const Info &i)
+{
+    QByteArray out(24, '\0');
+    qToLittleEndian<quint64>(i.time, bytes(out));
+    qToLittleEndian<quint64>(i.uptime, bytes(out) + 8);
+    qToLittleEndian<quint64>(i.downtime, bytes(out) + 16);
+    return out;
+}
+
+QByteArray encodeSetWaveform(const WaveformRequest &w)
+{
+    QByteArray out(21, '\0');
+    bytes(out)[1] = w.transient ? 1 : 0;   // byte 0 is reserved
+    putHsbk(bytes(out) + 2, w.color);
+    qToLittleEndian<quint32>(w.periodMs, bytes(out) + 10);
+    qToLittleEndian<float>(w.cycles, bytes(out) + 14);
+    qToLittleEndian<qint16>(w.skewRatio, bytes(out) + 18);
+    bytes(out)[20] = static_cast<uchar>(w.waveform);
     return out;
 }
 
@@ -190,6 +213,28 @@ std::optional<Membership> decodeMembership(const QByteArray &payload)
         return std::nullopt;
     return Membership{ payload.left(kUuidSize), getLabel(payload.constData() + kUuidSize),
                        qFromLittleEndian<quint64>(bytes(payload) + kUuidSize + kLabelSize) };
+}
+
+std::optional<Info> decodeInfo(const QByteArray &payload)
+{
+    if (payload.size() < 24)
+        return std::nullopt;
+    return Info{ qFromLittleEndian<quint64>(bytes(payload)), qFromLittleEndian<quint64>(bytes(payload) + 8),
+                 qFromLittleEndian<quint64>(bytes(payload) + 16) };
+}
+
+std::optional<WaveformRequest> decodeSetWaveform(const QByteArray &payload)
+{
+    if (payload.size() < 21)
+        return std::nullopt;
+    WaveformRequest w;
+    w.transient = bytes(payload)[1] != 0;
+    w.color = getHsbk(bytes(payload) + 2);
+    w.periodMs = qFromLittleEndian<quint32>(bytes(payload) + 10);
+    w.cycles = qFromLittleEndian<float>(bytes(payload) + 14);
+    w.skewRatio = qFromLittleEndian<qint16>(bytes(payload) + 18);
+    w.waveform = static_cast<Waveform>(bytes(payload)[20]);
+    return w;
 }
 
 std::optional<HostFirmware> decodeHostFirmware(const QByteArray &payload)

@@ -20,6 +20,11 @@ qt_add_qml_module(lumen
         qml/Chip.qml
         qml/ColorWheel.qml
         qml/NumberField.qml
+        qml/LumenCombo.qml
+        qml/LumenField.qml
+        qml/Panel.qml
+        qml/Pill.qml
+        qml/SignalBars.qml
         # Shell and views
         qml/AmbientLayer.qml
         qml/Rail.qml
@@ -30,8 +35,10 @@ qt_add_qml_module(lumen
         qml/BulbDrawer.qml
         qml/PlaceholderView.qml
         qml/WorkbenchView.qml
+        qml/DeviceTable.qml
+        qml/Inspector.qml
+        qml/PacketLogPanel.qml
         qml/SettingsView.qml
-        qml/DeviceRow.qml
 )
 
 # Bricolage Grotesque, Figtree and JetBrains Mono, all SIL Open Font License (licences alongside).

@@ -24,6 +24,26 @@ private slots:
         QCOMPARE(bytes.toHex(), expected.toHex());
     }
 
+    void waveformAndInfoPayloads()
+    {
+        WaveformRequest w;
+        w.color = { 100, 200, 300, 4000 };
+        w.periodMs = 600;
+        w.cycles = 3;
+        const QByteArray bytes = encodeSetWaveform(w);
+        QCOMPARE(bytes.size(), 21);   // reserved, transient, HSBK, period, cycles (f32), skew, waveform
+        QCOMPARE(bytes.toHex(), QByteArray("0001" "6400" "c800" "2c01" "a00f" "58020000" "00004040" "0000" "04"));
+        const auto back = decodeSetWaveform(bytes);
+        QVERIFY(back);
+        QCOMPARE(back->color, w.color);
+        QCOMPARE(back->cycles, 3.0f);
+
+        const auto info = decodeInfo(encodeInfo({ 1, 2'000'000'000, 3 }));
+        QVERIFY(info);
+        QCOMPARE(info->uptime, quint64(2'000'000'000));
+        QVERIFY(!decodeInfo(QByteArray(23, '\0')));
+    }
+
     void roundTripAddressedRequest()
     {
         Header h;

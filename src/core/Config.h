@@ -36,6 +36,10 @@ public:
         // Confirmation
         ColorTolerancePermille,
         KelvinTolerance,
+        // Workbench
+        PacketLogLimit,
+        IdentifyCycles,
+        IdentifyPeriodMs,
         KeyCount
     };
     Q_ENUM(Key)

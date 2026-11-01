@@ -5,6 +5,7 @@
 #include "lifx/Color.h"
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
+#include "lifx/PacketLog.h"
 
 #include <QtTest>
 
@@ -311,6 +312,84 @@ private slots:
         QTRY_COMPARE(rooms.count(), 1);
         QCOMPARE(rooms.room(0)->name(), QStringLiteral("Kitchen"));
         QCOMPARE(rooms.room(0)->count(), 2);
+    }
+
+    void workbenchActions()
+    {
+        Rig rig(2);
+        rig.bulbs[1]->state().firmwareMinor = 70;   // same product, older firmware
+        RoomListModel rooms(&rig.manager);
+        rig.discovery.start();
+        QTRY_COMPARE(rooms.count(), 2);
+        Device *bulb2 = rig.manager.find(serialToString(rig.bulbs[1]->serial()));
+        QVERIFY(bulb2);
+
+        // Inspector details.
+        QTRY_VERIFY(bulb2->uptimeMs() > 3 * 86'400'000LL);
+        QVERIFY(bulb2->firmwareBuild().isValid());
+        QTRY_VERIFY(bulb2->firmwareBehind());
+        QCOMPARE(bulb2->newestFirmware(), QStringLiteral("3.90"));
+        QVERIFY(!rig.manager.find(serialToString(rig.bulbs[0]->serial()))->firmwareBehind());
+
+        rig.manager.identify(bulb2->serialString());
+        QTRY_COMPARE(rig.bulbs[1]->state().waveforms, 1);
+        rig.manager.reboot(bulb2->serialString());
+        QTRY_COMPARE(rig.bulbs[1]->state().reboots, 1);
+
+        // Move Bulb 2 into the Kitchen: Reliable, confirmed by StateGroup.
+        Room *kitchen = rooms.find(rig.manager.find(serialToString(rig.bulbs[0]->serial()))->groupId());
+        rig.manager.setGroup(bulb2->serialString(), kitchen->groupId(), kitchen->name());
+        QVERIFY(bulb2->groupPending());
+        QTRY_VERIFY(!bulb2->groupPending());
+        QCOMPARE(rig.bulbs[1]->state().group.label, QStringLiteral("Kitchen"));
+        QTRY_COMPARE(rooms.count(), 1);
+        QVERIFY(bulb2->lastFailure().isEmpty());
+    }
+
+    void packetLogTimesRetriesAndFailures()
+    {
+        Rig rig(2);
+        PacketLog log(&rig.client, rig.manager.config());
+        sim::FakeBulb &bulb = *rig.bulbs.first();
+        const QString serial = serialToString(bulb.serial());
+        const auto kinds = [&](PacketLog::Kind k) {
+            return std::count_if(log.entries().begin(), log.entries().end(), [&](const auto &e) { return e.kind == k; });
+        };
+
+        // A reply carries its round-trip time.
+        rig.client.send(lightGet(bulb));
+        QTRY_COMPARE(kinds(PacketLog::Kind::Received), 1);
+        const auto &reply = log.entries().last();
+        QCOMPARE(reply.serial, serial);
+        QVERIFY(reply.rttMs >= 0);
+        QVERIFY(PacketLog::format(reply).contains(QStringLiteral("LightState (107)")));
+
+        // Lost packets show as retries; giving up shows as a failure.
+        bulb.dropNext(1);
+        auto r = lightGet(bulb);
+        r.timeoutMs = 50;
+        rig.client.send(r);
+        QTRY_COMPARE(kinds(PacketLog::Kind::Received), 2);
+        QCOMPARE(kinds(PacketLog::Kind::Retry), 1);
+
+        bulb.setOffline(true);
+        r.retries = 1;
+        rig.client.send(r);
+        QTRY_COMPARE(kinds(PacketLog::Kind::Failed), 1);
+
+        // Narrow to the other bulb: none of this traffic is visible.
+        log.setSerialFilter(serialToString(rig.bulbs[1]->serial()));
+        QCOMPARE(log.count(), 0);
+        rig.client.send(lightGet(*rig.bulbs[1]));
+        QTRY_COMPARE(log.count(), 2);   // sent + received
+        log.setSerialFilter({});
+        QVERIFY(log.count() > 2);
+
+        // The configured limit caps the log.
+        rig.manager.config()->setValue(Config::PacketLogLimit, 100);
+        for (int i = 0; i < 60; ++i)
+            rig.client.send(lightGet(*rig.bulbs[1]));
+        QTRY_VERIFY(log.entries().size() == 100);
     }
 
     void pacesMessagesToOneDevice()

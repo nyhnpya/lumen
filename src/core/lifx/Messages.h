@@ -23,6 +23,9 @@ enum class MessageType : quint16 {
     StateLabel = 25,
     GetVersion = 32,
     StateVersion = 33,
+    GetInfo = 34,
+    StateInfo = 35,
+    SetReboot = 38,
     Acknowledgement = 45,
     GetLocation = 48,
     SetLocation = 49,
@@ -81,6 +84,26 @@ struct HostFirmware
     quint16 minor = 0;
 };
 
+struct Info
+{
+    quint64 time = 0;       // device clock, ns since epoch
+    quint64 uptime = 0;     // ns
+    quint64 downtime = 0;   // ns, last power off period (approximate)
+};
+
+// Waveforms for LightSetWaveform.
+enum class Waveform : quint8 { Saw = 0, Sine = 1, HalfSine = 2, Triangle = 3, Pulse = 4 };
+
+struct WaveformRequest
+{
+    bool transient = true;   // return to the original colour afterwards
+    Hsbk color;
+    quint32 periodMs = 600;
+    float cycles = 3;
+    qint16 skewRatio = 0;    // Pulse duty cycle: -32768 (0%) … 32767 (100%); 0 is 50%
+    Waveform waveform = Waveform::Pulse;
+};
+
 struct Version
 {
     quint32 vendor = 0;
@@ -106,6 +129,8 @@ QByteArray encodeHostFirmware(const HostFirmware &f);
 QByteArray encodeWifiInfo(float signalMilliwatts);
 QByteArray encodeVersion(const Version &v);
 QByteArray encodePowerLevel(bool on);                      // StatePower / LightStatePower
+QByteArray encodeInfo(const Info &i);
+QByteArray encodeSetWaveform(const WaveformRequest &w);
 
 // Payload decoders. nullopt when the payload is too short.
 std::optional<LightState> decodeLightState(const QByteArray &payload);
@@ -115,6 +140,8 @@ std::optional<Membership> decodeMembership(const QByteArray &payload);
 std::optional<HostFirmware> decodeHostFirmware(const QByteArray &payload);
 std::optional<int> decodeWifiRssi(const QByteArray &payload);   // dBm
 std::optional<Version> decodeVersion(const QByteArray &payload);
+std::optional<Info> decodeInfo(const QByteArray &payload);
+std::optional<WaveformRequest> decodeSetWaveform(const QByteArray &payload);
 std::optional<bool> decodePowerLevel(const QByteArray &payload);
 std::optional<Hsbk> decodeSetColor(const QByteArray &payload);
 std::optional<bool> decodeLightSetPower(const QByteArray &payload);
