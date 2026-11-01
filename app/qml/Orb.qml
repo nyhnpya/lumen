@@ -23,7 +23,10 @@ Item {
 
     Shape {
         anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
+        // Default renderer with multisampling for a smooth edge: Qt 6.7's CurveRenderer crashes on the
+        // render thread when shapes change.
+        layer.enabled: true
+        layer.samples: 4
 
         ShapePath {
             strokeWidth: -1

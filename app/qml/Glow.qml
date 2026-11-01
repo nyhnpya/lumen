@@ -8,7 +8,8 @@ Shape {
     property color color: "transparent"
     property real strength: 1     // centre opacity
 
-    preferredRendererType: Shape.CurveRenderer
+    // Default renderer: Qt 6.7's CurveRenderer crashes on the render thread when shapes change, and
+    // a soft gradient needs no curve-accurate edge anyway.
     opacity: strength
     Behavior on opacity { NumberAnimation { duration: 600 } }
 

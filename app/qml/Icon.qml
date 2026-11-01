@@ -11,7 +11,10 @@ Shape {
 
     width: size
     height: size
-    preferredRendererType: Shape.CurveRenderer
+    // Default renderer with multisampling for smooth strokes: Qt 6.7's CurveRenderer crashes on the
+    // render thread when shapes change.
+    layer.enabled: true
+    layer.samples: 4
 
     ShapePath {
         strokeColor: icon.color
