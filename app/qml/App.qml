@@ -11,6 +11,7 @@ QtObject {
     property var discovery   // Discovery: broadcast scans and subnet sweeps
     property var wifi        // WifiScanner: setup networks of lights not yet on Wi-Fi
     property var gateway     // AttGateway: which network each light reaches the gateway through
+    property var setupCodes  // SetupCodes: HomeKit/Matter codes, kept in the Keychain
 
     // How a device is connected, from the gateway; "" when unknown.
     function network(d) { return gateway ? (gateway.revision, gateway.describe(d.address, d.serial)) : "" }

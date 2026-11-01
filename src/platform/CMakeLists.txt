@@ -1,13 +1,17 @@
 # Operating-system services that differ per platform. Each has a portable header, one back end per
 # platform, and a "not supported yet" fallback.
-qt_add_library(lumen_platform STATIC WifiScanner.h WifiScanner.cpp)
+qt_add_library(lumen_platform STATIC
+    WifiScanner.h WifiScanner.cpp
+    SecretStore.h
+    SetupCodes.h SetupCodes.cpp
+)
 
 if(APPLE AND NOT IOS)
     enable_language(OBJCXX)
-    target_sources(lumen_platform PRIVATE WifiScanner_mac.mm)
-    target_link_libraries(lumen_platform PRIVATE "-framework CoreWLAN" "-framework Foundation")
+    target_sources(lumen_platform PRIVATE WifiScanner_mac.mm SecretStore_mac.cpp)
+    target_link_libraries(lumen_platform PRIVATE "-framework CoreWLAN" "-framework Foundation" "-framework Security")
 else()
-    target_sources(lumen_platform PRIVATE WifiScanner_none.cpp)
+    target_sources(lumen_platform PRIVATE WifiScanner_none.cpp SecretStore_none.cpp)
 endif()
 
 target_include_directories(lumen_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

@@ -1,4 +1,5 @@
 #include "FakeBulb.h"
+#include "SetupCodes.h"
 #include "WifiScanner.h"
 #include "devices/DeviceListModel.h"
 #include "devices/DeviceManager.h"
@@ -572,6 +573,45 @@ private slots:
         gateway.setPortName(QStringLiteral("LAN-4"), QStringLiteral("LivingRoom (Deco)"));
         QCOMPARE(gateway.describe(QStringLiteral("192.168.1.180"), {}), QStringLiteral("LivingRoom (Deco) · LAN-4"));
         QVERIFY(gateway.describe(QStringLiteral("192.168.1.99"), QStringLiteral("d0:73:d5:00:00:01")).isEmpty());
+    }
+
+    void setupCodes()
+    {
+        // Formats in, canonical codes out; typos and codes Apple never issues are refused.
+        QCOMPARE(SetupCodes::parse(QStringLiteral("482-91-735"))->code, QStringLiteral("482-91-735"));
+        QCOMPARE(SetupCodes::parse(QStringLiteral(" 48291735 "))->kind, QStringLiteral("HomeKit"));
+        QVERIFY(!SetupCodes::parse(QStringLiteral("123-45-678")));
+        QVERIFY(!SetupCodes::parse(QStringLiteral("111-11-111")));
+        QVERIFY(!SetupCodes::parse(QStringLiteral("482-91-73")));
+        QCOMPARE(SetupCodes::parse(QStringLiteral("3497-011-2332"))->kind, QStringLiteral("Matter"));
+        QCOMPARE(SetupCodes::parse(QStringLiteral("34970112332"))->code, QStringLiteral("3497-011-2332"));
+        // HomeKit QR payload: the code is the low 27 bits of the base-36 number.
+        const QString payload = QStringLiteral("X-HM://") + QString::number((quint64(5) << 31) | 48291735, 36).toUpper().rightJustified(9, QLatin1Char('0')) + QStringLiteral("ABCD");
+        QCOMPARE(SetupCodes::parse(payload)->code, QStringLiteral("482-91-735"));
+
+        SetupCodes codes(std::make_unique<MemorySecretStore>(), false);
+        QSignalSpy changed(&codes, &SetupCodes::changed);
+
+        // Saved under the setup network's suffix before the light is on Wi-Fi…
+        QVERIFY(codes.save(QStringLiteral("6747B9"), QStringLiteral("482 91 735"), QStringLiteral("Hall candle")));
+        QVERIFY(codes.has(QStringLiteral("…6747b9")));
+        // …found from the light's serial whether the suffix was the serial's or the Wi-Fi MAC's.
+        QVERIFY(codes.has(QStringLiteral("d0:73:d5:67:47:b9")));
+        QVERIFY(codes.has(QStringLiteral("d0:73:d5:67:47:b8")));
+        QVERIFY(!codes.has(QStringLiteral("d0:73:d5:67:47:b6")));
+        QCOMPARE(codes.reveal(QStringLiteral("d0:73:d5:67:47:b9")), QStringLiteral("482-91-735"));
+        QCOMPARE(codes.note(QStringLiteral("6747b9")), QStringLiteral("Hall candle"));
+
+        // Once it's on the network, it's filed under the serial.
+        codes.adopt(QStringLiteral("d0:73:d5:67:47:b9"));
+        QCOMPARE(codes.entries().first().toMap().value(QStringLiteral("key")).toString(), QStringLiteral("d073d56747b9"));
+        QCOMPARE(codes.reveal(QStringLiteral("6747b9")), QStringLiteral("482-91-735"));
+
+        QVERIFY(!codes.save(QStringLiteral("6747b9"), QStringLiteral("not a code")));
+        QVERIFY(!codes.error().isEmpty());
+        QVERIFY(codes.remove(QStringLiteral("d0:73:d5:67:47:b9")));
+        QVERIFY(!codes.has(QStringLiteral("6747b9")));
+        QVERIFY(changed.size() >= 4);
     }
 
     void parsesScanTargets()

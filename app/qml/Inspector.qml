@@ -148,6 +148,13 @@ Panel {
             }
         }
 
+        Column {
+            Layout.fillWidth: true
+            spacing: 6
+            SectionLabel { text: "Setup code" }
+            SetupCodeRow { width: parent.width; light: inspector.d.serial }
+        }
+
         Text {
             visible: !!inspector.d.lastFailure
             Layout.fillWidth: true

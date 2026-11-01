@@ -6,6 +6,7 @@
 #include "lifx/LanClient.h"
 #include "integrations/AttGateway.h"
 #include "lifx/PacketLog.h"
+#include "SetupCodes.h"
 #include "WifiScanner.h"
 
 #include <QCommandLineParser>
@@ -59,6 +60,9 @@ int main(int argc, char *argv[])
     lumen::lifx::PacketLog packetLog(&client, &config);
     lumen::WifiScanner wifi(&manager, &config);
     lumen::AttGateway gateway(&config, true);
+    lumen::SetupCodes setupCodes(lumen::SecretStore::system(QStringLiteral("com.federateddesigns.lumen.setup-codes")), true);
+    QObject::connect(&manager, &lumen::DeviceManager::deviceAdded, &setupCodes,
+                     [&](lumen::Device *d) { setupCodes.adopt(d->serialString()); });
 
     // The mockup's typefaces, bundled so every platform looks the same.
     for (QDirIterator it(QStringLiteral(":/lumen/fonts"), { QStringLiteral("*.ttf") }); it.hasNext();) {
@@ -79,6 +83,7 @@ int main(int argc, char *argv[])
         backends->setProperty("discovery", QVariant::fromValue(&discovery));
         backends->setProperty("wifi", QVariant::fromValue(&wifi));
         backends->setProperty("gateway", QVariant::fromValue(&gateway));
+        backends->setProperty("setupCodes", QVariant::fromValue(&setupCodes));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

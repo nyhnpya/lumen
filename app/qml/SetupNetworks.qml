@@ -63,8 +63,11 @@ Panel {
 
         Repeater {
             model: panel.found
-            delegate: RowLayout {
+            delegate: ColumnLayout {
                 required property var modelData
+                Layout.fillWidth: true
+                spacing: 4
+            RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
                 Orb {
@@ -97,6 +100,12 @@ Panel {
                     }
                 }
                 SignalBars { rssi: modelData.rssi }
+            }
+            SetupCodeRow {
+                Layout.fillWidth: true
+                Layout.leftMargin: 34
+                light: modelData.knownSerial || modelData.macSuffix
+            }
             }
         }
 
