@@ -60,11 +60,13 @@ Rectangle {
         Text {
             width: parent.width
             elide: Text.ElideRight
-            color: row.device.online ? Theme.muted : Theme.crit
+            color: row.device.online && !row.device.lastFailure ? Theme.muted : Theme.crit
             font.pixelSize: 12
             font.family: "Menlo"
             text: {
                 const d = row.device
+                if (d.lastFailure)
+                    return d.lastFailure + " · still " + (d.powered ? "on" : "off") + " · " + d.address
                 if (!d.online)
                     return "Not responding · last seen " + Qt.formatTime(d.lastSeen, "h:mm ap") + " · " + d.address
                 const state = !d.powered ? "Off"
@@ -81,8 +83,9 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         anchors.right: parent.right
         anchors.rightMargin: 18
-        checked: row.device.powered
+        checked: row.device.targetPowered
+        pending: row.device.powerPending
         enabled: row.device.online
-        onToggled: row.powerToggled(checked)
+        onClicked: row.powerToggled(!row.device.targetPowered)
     }
 }

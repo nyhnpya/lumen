@@ -121,10 +121,13 @@ int main(int argc, char *argv[])
             app.exit(1);
             return;
         }
+        out << d->label() << " (" << d->address() << ") → " << args.at(2) << Qt::flush;
+        // Reliable: exit once the light reports the new state, or the deadline passes.
+        QObject::connect(&manager, &DeviceManager::requestSettled, &app, [&](Device *, bool confirmed) {
+            out << (confirmed ? "  confirmed" : "  NOT confirmed") << Qt::endl;
+            app.exit(confirmed ? 0 : 1);
+        });
         manager.setPower(d->serialString(), args.at(2) == QLatin1String("on"));
-        out << d->label() << " (" << d->address() << ") → " << args.at(2) << Qt::endl;
-        // Give the ack a moment to arrive (or the retries to run out) before exiting.
-        QTimer::singleShot(1200, &app, &QCoreApplication::quit);
     });
 
     return app.exec();

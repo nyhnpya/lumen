@@ -13,6 +13,30 @@ namespace {
 constexpr int kWifiPollMs = 60'000;
 
 quint16 toWord(double fraction) { return static_cast<quint16>(std::lround(std::clamp(fraction, 0.0, 1.0) * 65535)); }
+
+// Bulbs quantise what they're sent, so "the colour we asked for" means within about 1%.
+bool sameColor(const Hsbk &want, const Hsbk &got, bool hasColor)
+{
+    constexpr int kTolerance = 656;
+    const auto near = [](int a, int b) { return std::abs(a - b) <= kTolerance; };
+    if (!near(want.brightness, got.brightness) || std::abs(want.kelvin - got.kelvin) > 50)
+        return false;
+    if (!hasColor || want.saturation <= kTolerance)
+        return true;   // hue means nothing on white-only bulbs or at zero saturation
+    const int hueGap = std::abs(want.hue - got.hue);
+    return near(want.saturation, got.saturation) && std::min(hueGap, 65536 - hueGap) <= kTolerance;
+}
+
+int slot(Device::Attribute a) { return static_cast<int>(a); }
+
+MessageType setMessage(Device::Attribute a)
+{
+    switch (a) {
+    case Device::Attribute::Power: return MessageType::LightSetPower;
+    case Device::Attribute::Color: return MessageType::LightSetColor;
+    default: return MessageType::SetLabel;
+    }
+}
 }
 
 DeviceManager::DeviceManager(LanClient *client, Discovery *discovery, QObject *parent)
@@ -56,13 +80,83 @@ void DeviceManager::onDeviceSeen(const Serial &serial, const Endpoint &endpoint)
 }
 
 // Any traffic from a device proves it is alive, including replies to other clients' broadcasts.
+// State addressed to us is applied whichever request asked for it.
 void DeviceManager::onPacket(const Packet &packet)
 {
-    if (Device *device = m_devices.value(serialToString(packet.header.target)))
-        device->m_lastSeen = QDateTime::currentDateTime();
+    Device *device = m_devices.value(serialToString(packet.header.target));
+    if (!device)
+        return;
+    device->m_lastSeen = QDateTime::currentDateTime();
+    if (packet.header.source == m_client->source())
+        applyState(device, packet);
 }
 
-void DeviceManager::query(Device *device, MessageType type, std::function<void(const QByteArray &)> apply,
+// The only place Device state is written from the network.
+void DeviceManager::applyState(Device *d, const Packet &packet)
+{
+    const QByteArray &p = packet.payload;
+    switch (static_cast<MessageType>(packet.header.type)) {
+    case MessageType::LightState:
+        if (const auto s = decodeLightState(p)) {
+            d->m_color = s->color;
+            d->m_powered = s->powered;
+            d->m_label = s->label;
+        }
+        break;
+    case MessageType::StatePower:
+    case MessageType::LightStatePower:
+        if (const auto on = decodePowerLevel(p))
+            d->m_powered = *on;
+        break;
+    case MessageType::StateLabel:
+        if (const auto label = decodeLabel(p))
+            d->m_label = *label;
+        break;
+    case MessageType::StateGroup:
+        if (const auto m = decodeMembership(p))
+            d->m_group = *m;
+        break;
+    case MessageType::StateLocation:
+        if (const auto m = decodeMembership(p))
+            d->m_location = *m;
+        break;
+    case MessageType::StateVersion:
+        if (const auto v = decodeVersion(p))
+            d->m_product = lookupProduct(v->vendor, v->product);
+        break;
+    case MessageType::StateHostFirmware:
+        if (const auto f = decodeHostFirmware(p))
+            d->m_firmware = QStringLiteral("%1.%2").arg(f->major).arg(f->minor, 2, 10, QLatin1Char('0'));
+        break;
+    case MessageType::StateWifiInfo:
+        if (const auto rssi = decodeWifiRssi(p))
+            d->m_rssi = *rssi;
+        break;
+    default:
+        return;
+    }
+
+    markResponsive(d);
+    settleConfirmed(d);
+    emit d->changed();
+}
+
+// Requests the device now reports as done. A State that differs may be a reply that was already in
+// flight before the Set, so a mismatch is left for the delivery loop's read-back to judge.
+void DeviceManager::settleConfirmed(Device *d)
+{
+    const auto confirm = [this, d](auto &desired, bool matches) {
+        if (desired && matches) {
+            desired.reset();
+            emit requestSettled(d, true);
+        }
+    };
+    confirm(d->m_desiredPower, d->m_desiredPower == d->m_powered);
+    confirm(d->m_desiredColor, d->m_desiredColor && sameColor(*d->m_desiredColor, d->m_color, d->supportsColor()));
+    confirm(d->m_desiredLabel, d->m_desiredLabel == d->m_label);
+}
+
+void DeviceManager::query(Device *device, MessageType type, LanClient::ReplyHandler onReply,
                           LanClient::FailureHandler onFailure)
 {
     LanClient::Request request;
@@ -70,51 +164,26 @@ void DeviceManager::query(Device *device, MessageType type, std::function<void(c
     request.endpoint = device->m_endpoint;
     request.type = +type;
     request.await = LanClient::Await::Response;
-    request.onReply = [this, device, apply = std::move(apply)](const Packet &packet) {
-        apply(packet.payload);
-        markResponsive(device);
-        emit device->changed();
-    };
+    request.onReply = std::move(onReply);
     request.onFailure = std::move(onFailure);
     m_client->send(std::move(request));
 }
 
 void DeviceManager::queryAll(Device *d)
 {
-    query(d, MessageType::GetVersion, [d](const QByteArray &p) {
-        if (const auto v = decodeVersion(p))
-            d->m_product = lookupProduct(v->vendor, v->product);
-    });
-    query(d, MessageType::GetHostFirmware, [d](const QByteArray &p) {
-        if (const auto f = decodeHostFirmware(p))
-            d->m_firmware = QStringLiteral("%1.%2").arg(f->major).arg(f->minor, 2, 10, QLatin1Char('0'));
-    });
-    query(d, MessageType::GetGroup, [d](const QByteArray &p) {
-        if (const auto m = decodeMembership(p))
-            d->m_group = *m;
-    });
-    query(d, MessageType::GetLocation, [d](const QByteArray &p) {
-        if (const auto m = decodeMembership(p))
-            d->m_location = *m;
-    });
+    query(d, MessageType::GetVersion);
+    query(d, MessageType::GetHostFirmware);
+    query(d, MessageType::GetGroup);
+    query(d, MessageType::GetLocation);
     queryLight(d);
     d->m_lastWifiPoll = m_clock.elapsed();
-    query(d, MessageType::GetWifiInfo, [d](const QByteArray &p) {
-        if (const auto rssi = decodeWifiRssi(p))
-            d->m_rssi = *rssi;
-    });
+    query(d, MessageType::GetWifiInfo);
 }
 
 void DeviceManager::queryLight(Device *d)
 {
     d->m_lastPolled = m_clock.elapsed();
-    query(d, MessageType::LightGet, [d](const QByteArray &p) {
-        if (const auto s = decodeLightState(p)) {
-            d->m_color = s->color;
-            d->m_powered = s->powered;
-            d->m_label = s->label;
-        }
-    }, [this, d] { markMissed(d); });
+    query(d, MessageType::LightGet, {}, [this, d] { markMissed(d); });
 }
 
 void DeviceManager::pollTick()
@@ -125,10 +194,7 @@ void DeviceManager::pollTick()
             queryLight(d);
         if (d->m_online && now - d->m_lastWifiPoll >= kWifiPollMs) {
             d->m_lastWifiPoll = now;
-            query(d, MessageType::GetWifiInfo, [d](const QByteArray &p) {
-                if (const auto rssi = decodeWifiRssi(p))
-                    d->m_rssi = *rssi;
-            });
+            query(d, MessageType::GetWifiInfo);
         }
     }
 }
@@ -151,75 +217,157 @@ void DeviceManager::markMissed(Device *d)
     }
 }
 
-void DeviceManager::setPower(const QString &serial, bool on, int durationMs)
+void DeviceManager::setPower(const QString &serial, bool on, int durationMs, const Qos &qos)
 {
     Device *d = find(serial);
     if (!d)
         return;
-
-    // Optimistic: show the change now, and re-read the bulb if it never confirms.
-    d->m_powered = on;
-    emit d->changed();
-
-    LanClient::Request request;
-    request.target = d->m_serial;
-    request.endpoint = d->m_endpoint;
-    request.type = +MessageType::LightSetPower;
-    request.payload = encodeLightSetPower(on, static_cast<quint32>(durationMs));
-    request.await = LanClient::Await::Ack;
-    request.onReply = [this, d](const Packet &) { markResponsive(d); };
-    request.onFailure = [this, d] { queryLight(d); };
-    m_client->send(std::move(request));
+    d->m_desiredPower = on;
+    startWrite(d, Attribute::Power, durationMs, qos);
 }
 
 void DeviceManager::setColor(const QString &serial, double hue, double saturation, double brightness,
-                             int kelvin, int durationMs)
+                             int kelvin, int durationMs, const Qos &qos)
 {
     Device *d = find(serial);
     if (!d)
         return;
 
+    // Ask only for what the bulb can show, or a Reliable request could never be confirmed.
+    if (d->m_product.known)
+        kelvin = std::clamp(kelvin, d->m_product.kelvinMin, d->m_product.kelvinMax);
     const double wrapped = std::fmod(std::fmod(hue, 360.0) + 360.0, 360.0);
-    d->m_color = { static_cast<quint16>(std::lround(wrapped / 360.0 * 65535)) , toWord(saturation),
-                   toWord(brightness), static_cast<quint16>(std::clamp(kelvin, 1500, 9000)) };
-    emit d->changed();
-
-    LanClient::Request request;
-    request.target = d->m_serial;
-    request.endpoint = d->m_endpoint;
-    request.type = +MessageType::LightSetColor;
-    request.payload = encodeSetColor(d->m_color, static_cast<quint32>(durationMs));
-    request.await = LanClient::Await::Ack;
-    request.onReply = [this, d](const Packet &) { markResponsive(d); };
-    request.onFailure = [this, d] { queryLight(d); };
-    m_client->send(std::move(request));
+    d->m_desiredColor = Hsbk{ static_cast<quint16>(std::lround(wrapped / 360.0 * 65535) % 65536), toWord(saturation),
+                              toWord(brightness), static_cast<quint16>(std::clamp(kelvin, 1500, 9000)) };
+    startWrite(d, Attribute::Color, durationMs, qos);
 }
 
-void DeviceManager::setLabel(const QString &serial, const QString &label)
+void DeviceManager::setLabel(const QString &serial, const QString &label, const Qos &qos)
 {
     Device *d = find(serial);
     if (!d)
         return;
-
-    LanClient::Request request;
-    request.target = d->m_serial;
-    request.endpoint = d->m_endpoint;
-    request.type = +MessageType::SetLabel;
-    request.payload = encodeLabel(label);
-    request.await = LanClient::Await::Response;
-    request.onReply = [this, d](const Packet &packet) {
-        if (const auto confirmed = decodeLabel(packet.payload))
-            d->m_label = *confirmed;
-        markResponsive(d);
-        emit d->changed();
-    };
-    m_client->send(std::move(request));
+    // Compare against what fits in the label field, which is what the device will report.
+    d->m_desiredLabel = decodeLabel(encodeLabel(label)).value_or(label);
+    startWrite(d, Attribute::Label, 0, qos);
 }
 
 void DeviceManager::refresh(const QString &serial)
 {
     if (Device *d = find(serial))
         queryAll(d);
+}
+
+void DeviceManager::startWrite(Device *d, Attribute a, int durationMs, const Qos &qos)
+{
+    Device::Write &w = d->m_writes[slot(a)];
+    w.id = ++m_nextWriteId;
+    w.qos = qos;
+    w.deadline = m_clock.elapsed() + qos.deadlineMs;
+    w.durationMs = durationMs;
+    d->m_lastFailure.clear();
+
+    if (qos.reliability == Qos::Reliability::BestEffort) {
+        // Fire and forget: nothing pending, so the UI keeps showing what the device last reported.
+        LanClient::Request request;
+        request.target = d->m_serial;
+        request.endpoint = d->m_endpoint;
+        request.type = +setMessage(a);
+        request.payload = setPayload(d, a, durationMs);
+        request.await = LanClient::Await::Nothing;
+        m_client->send(std::move(request));
+        clearDesired(d, a);
+        emit d->changed();
+        return;
+    }
+
+    emit d->changed();
+    attempt(d, a, w.id);
+}
+
+// The request is still the newest for its attribute and the device hasn't confirmed it yet.
+bool DeviceManager::stillWanted(const Device *d, Attribute a, int id) const
+{
+    if (d->m_writes[slot(a)].id != id)
+        return false;
+    switch (a) {
+    case Attribute::Power: return d->m_desiredPower.has_value();
+    case Attribute::Color: return d->m_desiredColor.has_value();
+    case Attribute::Label: return d->m_desiredLabel.has_value();
+    case Attribute::Count: break;
+    }
+    return false;
+}
+
+QByteArray DeviceManager::setPayload(const Device *d, Attribute a, int durationMs) const
+{
+    switch (a) {
+    case Attribute::Power: return encodeLightSetPower(d->m_desiredPower.value_or(d->m_powered), quint32(durationMs));
+    case Attribute::Color: return encodeSetColor(d->m_desiredColor.value_or(d->m_color), quint32(durationMs));
+    case Attribute::Label: return encodeLabel(d->m_desiredLabel.value_or(d->m_label));
+    case Attribute::Count: break;
+    }
+    return {};
+}
+
+// One round of Reliable delivery: Set until acked, wait out the transition, then read back.
+void DeviceManager::attempt(Device *d, Attribute a, int id)
+{
+    if (!stillWanted(d, a, id))
+        return;
+    const Device::Write &w = d->m_writes[slot(a)];
+    if (m_clock.elapsed() >= w.deadline) {
+        fail(d, a);
+        return;
+    }
+
+    LanClient::Request request;
+    request.target = d->m_serial;
+    request.endpoint = d->m_endpoint;
+    request.type = +setMessage(a);
+    request.payload = setPayload(d, a, w.durationMs);
+    request.await = LanClient::Await::Ack;
+    request.retries = 2;   // then a fresh attempt, until the deadline
+    request.onReply = [this, d, a, id, settleMs = w.durationMs](const Packet &) {
+        markResponsive(d);
+        QTimer::singleShot(settleMs, this, [this, d, a, id] { readBack(d, a, id); });
+    };
+    request.onFailure = [this, d, a, id] { attempt(d, a, id); };
+    m_client->send(std::move(request));
+}
+
+void DeviceManager::readBack(Device *d, Attribute a, int id)
+{
+    if (!stillWanted(d, a, id))
+        return;
+    d->m_lastPolled = m_clock.elapsed();
+    // applyState has already run by the time onReply does: if the State matched, the request is
+    // settled and attempt() returns at once; otherwise the device didn't take it, so send again.
+    query(d, MessageType::LightGet, [this, d, a, id](const Packet &) { attempt(d, a, id); },
+          [this, d, a, id] { markMissed(d); attempt(d, a, id); });
+}
+
+void DeviceManager::fail(Device *d, Attribute a)
+{
+    switch (a) {
+    case Attribute::Power: d->m_lastFailure = *d->m_desiredPower ? tr("Didn't turn on") : tr("Didn't turn off"); break;
+    case Attribute::Color: d->m_lastFailure = tr("Didn't change colour"); break;
+    case Attribute::Label: d->m_lastFailure = tr("Didn't take the new name"); break;
+    case Attribute::Count: return;
+    }
+    clearDesired(d, a);
+    emit d->changed();
+    emit requestSettled(d, false);
+}
+
+void DeviceManager::clearDesired(Device *d, Attribute a)
+{
+    switch (a) {
+    case Attribute::Power: d->m_desiredPower.reset(); break;
+    case Attribute::Color: d->m_desiredColor.reset(); break;
+    case Attribute::Label: d->m_desiredLabel.reset(); break;
+    case Attribute::Count: break;
+    }
 }
 
 } // namespace lumen

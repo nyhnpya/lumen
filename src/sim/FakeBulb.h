@@ -43,6 +43,8 @@ public:
     // Fault injection.
     void setOffline(bool offline) { m_offline = offline; }
     void dropNext(int count) { m_dropNext = count; }
+    // Acknowledge Set messages without applying them.
+    void setIgnoreSets(bool ignore) { m_ignoreSets = ignore; }
 
     // Arrival time (ms since construction) of every packet this bulb has received.
     const QList<qint64> &arrivals() const { return m_arrivals; }
@@ -58,6 +60,7 @@ private:
     State m_state;
     bool m_offline = false;
     int m_dropNext = 0;
+    bool m_ignoreSets = false;
     QElapsedTimer m_clock;
     QList<qint64> m_arrivals;
 };

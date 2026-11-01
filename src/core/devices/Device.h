@@ -1,11 +1,15 @@
 #pragma once
 
+#include "Qos.h"
 #include "lifx/LanClient.h"
 #include "lifx/Messages.h"
 #include "lifx/Products.h"
 
 #include <QDateTime>
 #include <QObject>
+
+#include <array>
+#include <optional>
 
 namespace lumen {
 
@@ -18,7 +22,10 @@ class Device : public QObject
     Q_PROPERTY(QString address READ address NOTIFY changed)
     Q_PROPERTY(QString label READ label NOTIFY changed)
     Q_PROPERTY(bool online READ online NOTIFY changed)
-    Q_PROPERTY(bool powered READ powered NOTIFY changed)
+    Q_PROPERTY(bool powered READ powered NOTIFY changed)         // as last reported by the device
+    Q_PROPERTY(bool powerPending READ powerPending NOTIFY changed)
+    Q_PROPERTY(bool targetPowered READ targetPowered NOTIFY changed) // requested while pending, else reported
+    Q_PROPERTY(QString lastFailure READ lastFailure NOTIFY changed)  // the last Reliable request it never confirmed
     Q_PROPERTY(double hue READ hue NOTIFY changed)               // degrees, 0-360
     Q_PROPERTY(double saturation READ saturation NOTIFY changed) // 0-1
     Q_PROPERTY(double brightness READ brightness NOTIFY changed) // 0-1
@@ -38,6 +45,9 @@ class Device : public QObject
     Q_PROPERTY(QDateTime lastSeen READ lastSeen NOTIFY changed)
 
 public:
+    // What a control request can change; each has its own keep-last delivery.
+    enum class Attribute { Power, Color, Label, Count };
+
     Device(const lifx::Serial &serial, const lifx::Endpoint &endpoint, QObject *parent = nullptr);
 
     const lifx::Serial &serial() const { return m_serial; }
@@ -48,6 +58,8 @@ public:
     QString label() const { return m_label; }
     bool online() const { return m_online; }
     bool powered() const { return m_powered; }
+    bool powerPending() const { return m_desiredPower.has_value(); }
+    bool targetPowered() const { return m_desiredPower.value_or(m_powered); }
     const lifx::Hsbk &hsbk() const { return m_color; }
     double hue() const { return m_color.hue / 65535.0 * 360.0; }
     double saturation() const { return m_color.saturation / 65535.0; }
@@ -67,6 +79,7 @@ public:
     QString locationId() const { return QString::fromLatin1(m_location.id.toHex()); }
     int rssi() const { return m_rssi; }
     QDateTime lastSeen() const { return m_lastSeen; }
+    QString lastFailure() const { return m_lastFailure; }
 
 signals:
     void changed();
@@ -86,6 +99,23 @@ private:
     lifx::Membership m_location;
     int m_rssi = 0;
     QDateTime m_lastSeen;
+
+    // Requested values the device hasn't confirmed yet. Cleared when State matches, or when a
+    // Reliable request runs out of time; never by sending the request.
+    std::optional<bool> m_desiredPower;
+    std::optional<lifx::Hsbk> m_desiredColor;
+    std::optional<QString> m_desiredLabel;
+    QString m_lastFailure;
+
+    // Delivery bookkeeping for each attribute, owned by DeviceManager.
+    struct Write
+    {
+        int id = 0;              // newest request; older delivery loops see a different id and stop
+        Qos qos;
+        qint64 deadline = 0;
+        int durationMs = 0;
+    };
+    std::array<Write, int(Attribute::Count)> m_writes;
 
     // Polling bookkeeping, owned by DeviceManager.
     qint64 m_lastPolled = 0;

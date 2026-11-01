@@ -73,7 +73,7 @@ void FakeBulb::handle(const Packet &packet, const QHostAddress &from, quint16 po
         || type == MessageType::LightSetColor || type == MessageType::LightSetPower;
 
     // Apply sets first; then answer gets always, and sets only when a response was asked for.
-    switch (type) {
+    switch (m_ignoreSets && isSet ? MessageType::Acknowledgement : type) {
     case MessageType::SetPower:
     case MessageType::LightSetPower:
         if (const auto on = decodePowerLevel(packet.payload))

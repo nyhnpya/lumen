@@ -3,13 +3,19 @@ import QtQuick.Controls
 import LumenApp
 
 // Power switch in the amber accent, matching the mockup's tile switch.
+// Holds no state of its own: bind `checked` to the device and act on `clicked`. While `pending`,
+// it shows the requested position faded until the device confirms it.
 Switch {
     id: control
 
+    property bool pending: false
+
+    checkable: false
     implicitWidth: 44
     implicitHeight: 26
     padding: 0
-    opacity: enabled ? 1 : 0.4
+    opacity: !enabled ? 0.4 : pending ? 0.55 : 1
+    Behavior on opacity { NumberAnimation { duration: 200 } }
 
     indicator: Rectangle {
         anchors.fill: parent

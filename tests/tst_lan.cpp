@@ -100,6 +100,119 @@ private slots:
         QTRY_COMPARE(rig.manager.devices().first()->label(), QStringLiteral("Renamed"));
     }
 
+    void modelFollowsReportedStateNotRequests()
+    {
+        Rig rig(1);
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.count(), 1);
+        Device *d = rig.manager.devices().first();
+        QTRY_VERIFY(d->powered());
+        const QString serial = d->serialString();
+
+        // Asking is not the same as the light being off: pending until the bulb says so.
+        rig.manager.setPower(serial, false);
+        QVERIFY(d->powered());
+        QVERIFY(d->powerPending());
+        QVERIFY(!d->targetPowered());
+        QTRY_VERIFY(!d->powerPending());
+        QVERIFY(!d->powered());
+        QVERIFY(!rig.bulbs.first()->state().powered);
+    }
+
+    void reliableDeliversThroughPacketLoss()
+    {
+        Rig rig(1);
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.count(), 1);
+        Device *d = rig.manager.devices().first();
+        QTRY_VERIFY(d->powered());
+        QSignalSpy settled(&rig.manager, &DeviceManager::requestSettled);
+
+        // More loss than one Set's ack retries can cover: delivery starts a fresh attempt.
+        rig.bulbs.first()->dropNext(4);
+        rig.manager.setPower(d->serialString(), false);
+        QTRY_VERIFY_WITH_TIMEOUT(!d->powerPending(), 8000);
+        QVERIFY(!d->powered());
+        QVERIFY(!rig.bulbs.first()->state().powered);
+        QVERIFY(d->lastFailure().isEmpty());
+        QCOMPARE(settled.size(), 1);
+        QCOMPARE(settled.first().at(1).toBool(), true);
+    }
+
+    void reliableResendsWhenAckedButNotApplied()
+    {
+        Rig rig(1);
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.count(), 1);
+        Device *d = rig.manager.devices().first();
+        QTRY_VERIFY(d->powered());
+
+        // An ack proves the packet arrived, not that the light changed.
+        rig.bulbs.first()->setIgnoreSets(true);
+        rig.manager.setPower(d->serialString(), false);
+        QTest::qWait(800);
+        QVERIFY(d->powerPending());
+        QVERIFY(d->powered());
+
+        rig.bulbs.first()->setIgnoreSets(false);
+        QTRY_VERIFY(!d->powerPending());
+        QVERIFY(!d->powered());
+    }
+
+    void reliableReportsFailureAtDeadline()
+    {
+        Rig rig(1);
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.count(), 1);
+        Device *d = rig.manager.devices().first();
+        QTRY_VERIFY(d->powered());
+        QSignalSpy settled(&rig.manager, &DeviceManager::requestSettled);
+
+        rig.bulbs.first()->setIgnoreSets(true);
+        rig.manager.setPower(d->serialString(), false, 0, Qos::reliable(1500));
+        QVERIFY(!d->targetPowered());
+        QTRY_VERIFY_WITH_TIMEOUT(!d->powerPending(), 5000);
+        // Back to what the bulb reports, and the row can say so.
+        QVERIFY(d->powered());
+        QVERIFY(d->targetPowered());
+        QCOMPARE(d->lastFailure(), QStringLiteral("Didn't turn off"));
+        QCOMPARE(settled.size(), 1);
+        QCOMPARE(settled.first().at(1).toBool(), false);
+    }
+
+    void newerRequestReplacesOlder()
+    {
+        Rig rig(1);
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.count(), 1);
+        Device *d = rig.manager.devices().first();
+        QTRY_VERIFY(d->powered());
+        QSignalSpy settled(&rig.manager, &DeviceManager::requestSettled);
+
+        rig.manager.setPower(d->serialString(), false);
+        rig.manager.setPower(d->serialString(), true);
+        QTRY_VERIFY(!d->powerPending());
+        QTest::qWait(500);   // let any delivery of the replaced request run out
+        QVERIFY(d->powered());
+        QVERIFY(rig.bulbs.first()->state().powered);
+        QCOMPARE(settled.size(), 1);
+    }
+
+    void bestEffortIsFireAndForget()
+    {
+        Rig rig(1);
+        rig.manager.setPollInterval(200);
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.count(), 1);
+        Device *d = rig.manager.devices().first();
+        QTRY_VERIFY(d->powered());
+
+        rig.manager.setPower(d->serialString(), false, 0, Qos::bestEffort());
+        QVERIFY(!d->powerPending());
+        QVERIFY(d->targetPowered());   // nothing is shown until a poll says so
+        QTRY_VERIFY(!d->powered());
+    }
+
     void pacesMessagesToOneDevice()
     {
         Rig rig(1);
