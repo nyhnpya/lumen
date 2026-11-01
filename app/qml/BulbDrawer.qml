@@ -59,14 +59,71 @@ Drawer {
                 Column {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text {
+                    // The name; tap it (or the pencil) to rename. The new name is written into the
+                    // light, so every app sees it.
+                    Item {
+                        id: nameBox
                         width: parent.width
-                        elide: Text.ElideRight
-                        text: drawer.d ? (drawer.d.label || drawer.d.serial) : ""
-                        color: Theme.text
-                        font.family: Theme.fontDisplay
-                        font.pixelSize: Theme.sizeH2
-                        font.weight: Font.DemiBold
+                        height: editingName ? nameField.implicitHeight : nameText.implicitHeight
+                        property bool editingName: false
+                        Connections { target: drawer; function onDeviceChanged() { nameBox.editingName = false } }
+
+                        Row {
+                            visible: !nameBox.editingName
+                            width: parent.width
+                            spacing: 6
+                            Text {
+                                id: nameText
+                                width: Math.min(implicitWidth, parent.width - pencil.width - 6)
+                                elide: Text.ElideRight
+                                text: drawer.d ? (drawer.d.label || drawer.d.serial) : ""
+                                color: Theme.text
+                                font.family: Theme.fontDisplay
+                                font.pixelSize: Theme.sizeH2
+                                font.weight: Font.DemiBold
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.IBeamCursor
+                                    onClicked: pencil.clicked()
+                                }
+                            }
+                            Icon {
+                                id: pencilIcon
+                                anchors.verticalCenter: parent.verticalCenter
+                                size: 16
+                                path: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4"
+                                color: pencil.hovered ? Theme.text : Theme.muted
+                                AbstractButton {
+                                    id: pencil
+                                    anchors.fill: parent
+                                    anchors.margins: -6
+                                    Accessible.name: "Rename"
+                                    onClicked: {
+                                        nameField.text = drawer.d.label
+                                        nameBox.editingName = true
+                                        nameField.forceActiveFocus()
+                                        nameField.selectAll()
+                                    }
+                                }
+                            }
+                        }
+                        LumenField {
+                            id: nameField
+                            visible: nameBox.editingName
+                            width: parent.width
+                            maximumLength: 32
+                            placeholderText: "Name"
+                            // Enter saves, Esc cancels; leaving the field saves too.
+                            function finish(save) {
+                                const name = text.trim()
+                                if (save && drawer.d && name && name !== drawer.d.label)
+                                    App.manager.setLabel(drawer.d.serial, name)
+                                nameBox.editingName = false
+                            }
+                            onAccepted: finish(true)
+                            onActiveFocusChanged: if (!activeFocus && visible) finish(true)
+                            Keys.onEscapePressed: finish(false)
+                        }
                     }
                     Text {
                         width: parent.width
