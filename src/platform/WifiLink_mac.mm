@@ -2,7 +2,7 @@
 
 #include <QObject>
 
-#import <CoreWLAN/CoreWLAN.h>
+#include "CoreWlanScan.h"
 
 // CoreWLANUtil.h declares this without extern "C", so from Objective-C++ it would link against a
 // mangled name that doesn't exist. Bind a C declaration to the real symbol instead.
@@ -24,7 +24,7 @@ CWInterface *wifiInterface(QString *error)
 CWNetwork *scanFor(CWInterface *iface, const QString &ssid, QString *error)
 {
     NSError *scanError = nil;
-    NSSet<CWNetwork *> *found = [iface scanForNetworksWithName:ssid.toNSString() error:&scanError];
+    NSSet<CWNetwork *> *found = scanWithRetry(iface, ssid.toNSString(), &scanError);
     if (!found) {
         *error = QObject::tr("Wi-Fi scan failed: %1").arg(QString::fromNSString(scanError.localizedDescription));
         return nil;
@@ -62,7 +62,7 @@ QList<WifiLink::Nearby> WifiLink::nearby(QString *error)
         if (!iface)
             return {};
         NSError *scanError = nil;
-        NSSet<CWNetwork *> *found = [iface scanForNetworksWithName:nil error:&scanError];
+        NSSet<CWNetwork *> *found = scanWithRetry(iface, nil, &scanError);
         if (!found) {
             *error = QObject::tr("Wi-Fi scan failed: %1").arg(QString::fromNSString(scanError.localizedDescription));
             return {};

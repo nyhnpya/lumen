@@ -1,6 +1,6 @@
 #include "WifiScanner.h"
 
-#import <CoreWLAN/CoreWLAN.h>
+#include "CoreWlanScan.h"
 
 namespace lumen {
 
@@ -23,7 +23,7 @@ std::optional<QList<WifiScanner::Network>> WifiScanner::scanBlocking(QString *er
         }
 
         NSError *scanError = nil;
-        NSSet<CWNetwork *> *found = [iface scanForNetworksWithName:nil error:&scanError];
+        NSSet<CWNetwork *> *found = scanWithRetry(iface, nil, &scanError);
         if (!found) {
             *error = QObject::tr("Wi-Fi scan failed: %1")
                          .arg(QString::fromNSString(scanError.localizedDescription));
