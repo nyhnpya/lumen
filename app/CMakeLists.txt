@@ -32,6 +32,8 @@ qt_add_qml_module(lumen
         qml/OnNowStrip.qml
         qml/RoomTile.qml
         qml/RoomBand.qml
+        qml/DropTarget.qml
+        qml/CopyBar.qml
         qml/LightTile.qml
         qml/BulbDrawer.qml
         qml/PlaceholderView.qml

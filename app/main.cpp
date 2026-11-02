@@ -1,6 +1,7 @@
 #include "Config.h"
 #include "devices/DeviceListModel.h"
 #include "devices/DeviceManager.h"
+#include "devices/LookCopier.h"
 #include "devices/RoomListModel.h"
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
@@ -74,6 +75,7 @@ int main(int argc, char *argv[])
     lumen::DeviceManager manager(&client, &discovery, &config);
     lumen::DeviceListModel devices(&manager);
     lumen::RoomListModel rooms(&manager);
+    lumen::LookCopier copier(&manager);
     lumen::lifx::PacketLog packetLog(&client, &config);
     lumen::WifiScanner wifi(&manager, &config);
     lumen::AttGateway gateway(&config, true);
@@ -122,6 +124,7 @@ int main(int argc, char *argv[])
         backends->setProperty("manager", QVariant::fromValue(&manager));
         backends->setProperty("devices", QVariant::fromValue(&devices));
         backends->setProperty("rooms", QVariant::fromValue(&rooms));
+        backends->setProperty("copier", QVariant::fromValue(&copier));
         backends->setProperty("packetLog", QVariant::fromValue(&packetLog));
         backends->setProperty("discovery", QVariant::fromValue(&discovery));
         backends->setProperty("wifi", QVariant::fromValue(&wifi));

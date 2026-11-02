@@ -32,7 +32,7 @@ Flickable {
             }
         }
     }
-    Behavior on contentY { enabled: !view.moving; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
+    Behavior on contentY { enabled: !view.moving && view.dragLook === null; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
 
     // Re-evaluated once a minute so the greeting follows the time of day.
     property date now: new Date()
@@ -158,6 +158,7 @@ Flickable {
                                 height: 156
                                 onOpened: view.openGroup(modelData.name, modelData.devices)
                                 onToggled: view.toggleExpanded(modelData)
+                                dragHost: view
                             }
                         }
                     }
@@ -173,11 +174,98 @@ Flickable {
                             narrow: view.narrow
                             selectedSerial: view.selectedSerial
                             onOpenDevice: d => view.openDevice(d)
+                            dragHost: view
                         }
                     }
                 }
             }
         }
+    }
+
+    // Drag and drop: drag a light or room onto another to copy its look there. The tiles call
+    // these; `dragLook` is { name, serials, color, lit } while a drag is on.
+    property var dragLook: null
+    property var dragHandler: null
+    function beginDrag(look, handler) {
+        dragLook = look
+        dragHandler = handler
+    }
+    function endDrag() {
+        if (dragLook)
+            dragChip.Drag.drop()   // the DropTarget under the pointer, if any, calls dropOn()
+        dragLook = null
+        dragHandler = null
+    }
+    function canDrop(serials) { return dragLook !== null && serials.some(s => !dragLook.serials.includes(s)) }
+    function dropOn(serials, name) {
+        if (dragLook)
+            App.copier.start(dragLook.serials, serials, dragLook.name, name)
+    }
+
+    // What's being dragged: a chip with the look's colour and name, under the pointer.
+    Rectangle {
+        id: dragChip
+        readonly property point at: view.dragHandler
+            ? view.contentItem.mapFromItem(null, view.dragHandler.centroid.scenePosition) : Qt.point(0, 0)
+        visible: view.dragLook !== null
+        z: 10
+        x: at.x - 18
+        y: at.y - height / 2
+        width: chipRow.implicitWidth + 28
+        height: 40
+        radius: 20
+        color: Theme.raised
+        border.color: Theme.lineStrong
+        Drag.active: view.dragLook !== null
+        Drag.keys: ["lumen/look"]
+        Drag.hotSpot.x: 18
+        Drag.hotSpot.y: height / 2
+
+        Row {
+            id: chipRow
+            anchors.verticalCenter: parent.verticalCenter
+            x: 10
+            spacing: 8
+            Orb {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20
+                height: 20
+                color: view.dragLook ? view.dragLook.color : Theme.unlit
+                lit: view.dragLook !== null && view.dragLook.lit
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: view.dragLook ? "Copy " + view.dragLook.name : ""
+                color: Theme.text
+                font.family: Theme.fontBody
+                font.pixelSize: Theme.sizeSmall
+                font.weight: Font.DemiBold
+            }
+        }
+    }
+
+    // While dragging near the top or bottom edge, scroll so any tile can be reached.
+    Timer {
+        interval: 16
+        repeat: true
+        running: view.dragLook !== null
+        onTriggered: {
+            const y = dragChip.at.y - view.contentY
+            const edge = 70
+            const step = y < edge ? -(edge - y) / 4 : y > view.height - edge ? (y - view.height + edge) / 4 : 0
+            if (step)
+                view.contentY = Math.max(-view.topMargin, Math.min(view.contentHeight - view.height + view.bottomMargin,
+                                                                   view.contentY + step))
+        }
+    }
+
+    // A copy in progress, then how it went; pinned to the bottom of Home.
+    CopyBar {
+        parent: view
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: view.narrow ? 96 : 24
+        width: Math.min(view.width - 32, 560)
     }
 
     // Rooms in display order, refreshed when rooms come, go or are re-sorted.

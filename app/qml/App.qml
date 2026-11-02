@@ -7,6 +7,7 @@ QtObject {
     property var manager     // DeviceManager
     property var devices     // DeviceListModel
     property var rooms       // RoomListModel
+    property var copier      // LookCopier: drag-and-drop copies, one light at a time
     property var packetLog   // PacketLog: every message sent and received, for the Workbench
     property var discovery   // Discovery: broadcast scans and subnet sweeps
     property var wifi        // WifiScanner: setup networks of lights not yet on Wi-Fi

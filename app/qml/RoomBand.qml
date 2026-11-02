@@ -11,6 +11,7 @@ Item {
     property real notchX: 40
     property bool narrow: false
     property string selectedSerial
+    property var dragHost: null
     signal openDevice(var device)
 
     implicitHeight: content.implicitHeight + 32
@@ -79,6 +80,7 @@ Item {
                         required property var modelData
                         device: modelData
                         selected: modelData.serial === band.selectedSerial
+                        dragHost: band.dragHost
                         width: grid.cellWidth
                         height: 156
                         onOpened: band.openDevice(modelData)

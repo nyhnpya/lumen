@@ -4,6 +4,7 @@
 #include "WifiScanner.h"
 #include "devices/DeviceListModel.h"
 #include "devices/DeviceManager.h"
+#include "devices/LookCopier.h"
 #include "devices/RoomListModel.h"
 #include "lifx/Color.h"
 #include "lifx/Discovery.h"
@@ -538,6 +539,65 @@ private slots:
         rig.manager.setPowerFor({ s1, s2, s3 }, false);
         QTRY_VERIFY(std::none_of(rig.bulbs.begin(), rig.bulbs.end(), [](const auto &b) { return b->state().powered; }));
         QCOMPARE(rig.manager.allDevices().size(), 3);
+    }
+
+    void copyingALookGoesOneLightAtATime()
+    {
+        Rig rig(4);
+        rig.manager.config()->setValue(Config::ReliableDeadlineMs, 1000);
+        rig.bulbs[0]->state().color = { 43690, 65535, 30000, 3500 };   // blue, dim
+        rig.bulbs[1]->state().color = { 0, 65535, 65535, 3500 };       // red, bright, but off
+        rig.bulbs[1]->state().powered = false;
+        rig.bulbs[2]->state().powered = false;
+        rig.bulbs[3]->setIgnoreSets(true);
+        rig.discovery.start();
+        QTRY_VERIFY([&] {
+            const QList<Device *> all = rig.manager.devices();
+            return all.size() == 4 && std::all_of(all.begin(), all.end(), [](Device *d) { return !d->label().isEmpty(); });
+        }());
+        QStringList serials;
+        for (const auto &b : rig.bulbs)
+            serials << serialToString(b->serial());
+
+        // At most one target has a request in flight at any moment.
+        LookCopier copier(&rig.manager);
+        int mostInFlight = 0;
+        connect(&rig.manager, &DeviceManager::requestSettled, &copier, [&] {
+            int n = 0;
+            for (const QString &s : serials.mid(2))
+                n += rig.manager.find(s)->powerPending() || rig.manager.find(s)->colorPending();
+            mostInFlight = std::max(mostInFlight, n);
+        });
+        QSignalSpy finished(&copier, &LookCopier::finished);
+
+        // The source is a "room" of bulbs 0 and 1: the look comes from bulb 0, the one that's on.
+        copier.start({ serials[0], serials[1] }, { serials[2], serials[3], serials[0] }, QStringLiteral("Kitchen"),
+                     QStringLiteral("Hall"));
+        QVERIFY(copier.active());
+        QCOMPARE(copier.total(), 2);   // the source's own lights are left out
+        QCOMPARE(copier.current(), rig.manager.find(serials[2])->label());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 15000);
+        QVERIFY(!copier.active());
+        QCOMPARE(copier.done(), 1);
+        QCOMPARE(copier.failed(), QStringList{ rig.manager.find(serials[3])->label() });
+        QCOMPARE(finished.first().at(2).toBool(), false);
+        QVERIFY(mostInFlight <= 1);
+        QVERIFY(rig.bulbs[2]->state().powered);
+        QCOMPARE(rig.bulbs[2]->state().color.hue, quint16(43690));
+        QCOMPARE(rig.bulbs[2]->state().color.brightness, quint16(30000));
+        QVERIFY(!rig.bulbs[1]->state().powered);   // a source light: untouched
+
+        // Stopping leaves the lights not yet reached as they were.
+        rig.bulbs[3]->setIgnoreSets(false);
+        rig.manager.setPower(serials[0], false);
+        QTRY_VERIFY(!rig.bulbs[0]->state().powered);
+        copier.start({ serials[0] }, { serials[2], serials[3] }, QStringLiteral("Bulb"), QStringLiteral("Hall"));
+        copier.stop();
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(finished.last().at(2).toBool(), true);
+        QCOMPARE(copier.done(), 1);
+        QVERIFY(!rig.bulbs[2]->state().powered);
+        QVERIFY(rig.bulbs[3]->state().powered);
     }
 
     void regroupingMovesDeviceToAnotherRoom()

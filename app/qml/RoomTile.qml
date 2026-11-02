@@ -10,15 +10,30 @@ Item {
 
     required property var room
     property bool expanded: false
+    property var dragHost: null   // Home: drag this room onto lights or rooms to copy its look
     readonly property var colors: room.litColors.slice(0, 3)
     readonly property bool lit: colors.length > 0
     readonly property bool reachable: room.count > room.offlineCount
+    readonly property var serials: room.devices.map(d => d.serial)
     signal opened()
     signal toggled()
 
     implicitWidth: 168
     implicitHeight: 156
-    opacity: reachable ? 1 : 0.55
+    opacity: !reachable ? 0.55 : dragger.active ? 0.5 : 1
+
+    // Dragged, the room gives the look of its brightest light that's on.
+    DragHandler {
+        id: dragger
+        target: null
+        enabled: tile.dragHost !== null && tile.reachable
+        // Once dragging, Home's scrolling can't take the pointer back.
+        grabPermissions: PointerHandler.CanTakeOverFromAnything
+        onActiveChanged: active ? tile.dragHost.beginDrag({ name: tile.room.name, serials: tile.serials,
+                                                            color: tile.lit ? tile.colors[0] : Theme.unlit, lit: tile.lit },
+                                                          dragger)
+                                : tile.dragHost.endDrag()
+    }
     transform: Translate {
         y: area.containsMouse ? -2 : 0
         Behavior on y { NumberAnimation { duration: 200 } }
@@ -157,6 +172,12 @@ Item {
         }
         Accessible.role: Accessible.Button
         Accessible.name: (tile.expanded ? "Hide the lights in " : "Show the lights in ") + tile.room.name
+    }
+
+    DropTarget {
+        host: tile.dragHost
+        serials: tile.serials
+        name: tile.room.name
     }
 
     // Keyboard: Enter/Space opens the room's controls, E expands it.
