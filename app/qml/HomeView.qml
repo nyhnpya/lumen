@@ -1,9 +1,10 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore
 import LumenApp
 
-// Home: a greeting with whole-home totals, "What's on now", then every room.
+// Home: a greeting with whole-home totals, "What's on now", then every room as a tile.
 Flickable {
     id: view
 
@@ -19,11 +20,14 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
+    // From "What's on now": expand the room and bring its row into view.
     function scrollToRoom(room) {
-        for (let i = 0; i < rooms.count; ++i) {
-            const item = rooms.itemAt(i)
-            if (item && item.room === room) {
-                contentY = Math.min(item.y + column.y - 16, contentHeight - height - topMargin)
+        if (!isExpanded(room))
+            toggleExpanded(room)
+        for (let i = 0; i < rows.count; ++i) {
+            const item = rows.itemAt(i)
+            if (item && item.rooms.includes(room)) {
+                contentY = Math.min(item.y + roomGrid.y + column.y - 16, contentHeight - height - topMargin)
                 return
             }
         }
@@ -102,17 +106,101 @@ Flickable {
             onJumpTo: room => view.scrollToRoom(room)
         }
 
-        Repeater {
-            id: rooms
-            model: App.rooms
-            delegate: RoomSection {
+        // Rooms, as tiles. Expanding one opens its lights in a band under that row.
+        ColumnLayout {
+            id: roomGrid
+            Layout.fillWidth: true
+            spacing: 12
+
+            readonly property int gap: 12
+            readonly property int columns: view.narrow ? 2 : Math.max(1, Math.floor((width + gap) / (168 + gap)))
+            readonly property real cellWidth: (width - (columns - 1) * gap) / columns
+
+            RowLayout {
                 Layout.fillWidth: true
-                narrow: view.narrow
-                selectedSerial: view.selectedSerial
-                onOpenDevice: d => view.openDevice(d)
-                onOpenGroup: (title, lights) => view.openGroup(title, lights)
+                visible: view.roomList.length > 0
+                Text {
+                    text: "ROOMS"
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.weight: Font.Medium
+                    font.letterSpacing: 1.4
+                }
+                Item { Layout.fillWidth: true }
+                LumenButton {
+                    kind: "ghost"
+                    readonly property bool anyOpen: view.roomList.some(r => view.isExpanded(r))
+                    text: anyOpen ? "Collapse all" : "Expand all"
+                    onClicked: view.setExpanded(anyOpen ? [] : view.roomList.map(r => r.groupId))
+                }
+            }
+
+            Repeater {
+                id: rows
+                model: Math.ceil(view.roomList.length / roomGrid.columns)
+                delegate: ColumnLayout {
+                    id: roomRow
+                    required property int index
+                    readonly property var rooms: view.roomList.slice(index * roomGrid.columns, (index + 1) * roomGrid.columns)
+                    Layout.fillWidth: true
+                    spacing: 12
+
+                    Row {
+                        spacing: roomGrid.gap
+                        Repeater {
+                            model: roomRow.rooms
+                            delegate: RoomTile {
+                                required property var modelData
+                                room: modelData
+                                expanded: view.isExpanded(modelData)
+                                width: roomGrid.cellWidth
+                                height: 156
+                                onOpened: view.openGroup(modelData.name, modelData.devices)
+                                onToggled: view.toggleExpanded(modelData)
+                            }
+                        }
+                    }
+
+                    Repeater {
+                        model: roomRow.rooms.filter(r => view.isExpanded(r))
+                        delegate: RoomBand {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.topMargin: 4
+                            room: modelData
+                            notchX: roomRow.rooms.indexOf(modelData) * (roomGrid.cellWidth + roomGrid.gap) + roomGrid.cellWidth / 2
+                            narrow: view.narrow
+                            selectedSerial: view.selectedSerial
+                            onOpenDevice: d => view.openDevice(d)
+                        }
+                    }
+                }
             }
         }
+    }
+
+    // Rooms in display order, refreshed when rooms come, go or are re-sorted.
+    property var roomList: App.rooms.all()
+    Connections {
+        target: App.rooms
+        function onRowsInserted() { view.roomList = App.rooms.all() }
+        function onRowsRemoved() { view.roomList = App.rooms.all() }
+        function onRowsMoved() { view.roomList = App.rooms.all() }
+        function onModelReset() { view.roomList = App.rooms.all() }
+    }
+
+    // Which rooms are expanded, by group id; remembered between launches.
+    Settings {
+        id: homeSettings
+        category: "home"
+        property string expandedRooms
+    }
+    readonly property var expandedIds: homeSettings.expandedRooms ? homeSettings.expandedRooms.split(",") : []
+    function isExpanded(room) { return expandedIds.includes(room.groupId) }
+    function setExpanded(ids) { homeSettings.expandedRooms = ids.join(",") }
+    function toggleExpanded(room) {
+        setExpanded(isExpanded(room) ? expandedIds.filter(id => id !== room.groupId) : expandedIds.concat([room.groupId]))
     }
 
     component Stat: Column {

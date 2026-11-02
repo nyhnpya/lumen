@@ -84,6 +84,8 @@ public:
     QStringList litColors() const;
     // Named rooms as { groupId, name }, for pickers.
     Q_INVOKABLE QVariantList choices() const;
+    // Every room in display order, for layouts that need them as a list.
+    Q_INVOKABLE QList<QObject *> all() const { return { m_rooms.begin(), m_rooms.end() }; }
 
 signals:
     void countChanged();

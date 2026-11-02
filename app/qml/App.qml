@@ -31,4 +31,19 @@ QtObject {
             return "Off"
         return Math.round(d.brightness * 100) + "% · " + (d.saturation > 0.05 ? Math.round(d.hue) + "°" : d.kelvin + "K")
     }
+
+    // One-line state for a room, as shown under its name.
+    function describeRoom(r) {
+        if (r.count > 0 && r.offlineCount === r.count)
+            return "Not responding"
+        if (r.pendingCount)
+            return r.anyTargetOn ? "Turning on…" : "Turning off…"
+        const lights = r.count === 1 ? "1 light" : r.count + " lights"
+        const missing = r.offlineCount ? " · " + r.offlineCount + " not responding" : ""
+        if (r.onCount === 0)
+            return "Off · " + lights + missing
+        const on = r.onCount === r.count - r.offlineCount ? (r.offlineCount ? r.onCount + " on" : "All on")
+                                                          : r.onCount + " of " + r.count + " on"
+        return on + " · " + Math.round(r.brightness * 100) + "%" + missing
+    }
 }

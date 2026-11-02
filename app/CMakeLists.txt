@@ -30,7 +30,8 @@ qt_add_qml_module(lumen
         qml/Rail.qml
         qml/HomeView.qml
         qml/OnNowStrip.qml
-        qml/RoomSection.qml
+        qml/RoomTile.qml
+        qml/RoomBand.qml
         qml/LightTile.qml
         qml/BulbDrawer.qml
         qml/PlaceholderView.qml

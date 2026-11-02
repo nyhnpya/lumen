@@ -37,6 +37,8 @@ int main(int argc, char *argv[])
     if (sandboxed) {
         QStandardPaths::setTestModeEnabled(true);
         QGuiApplication::setOrganizationName(QStringLiteral("Federated Designs Sandbox"));
+        // macOS names the settings file after the domain, not the organization.
+        QGuiApplication::setOrganizationDomain(QStringLiteral("sandbox.federateddesigns.com"));
     }
 
     QCommandLineParser parser;
