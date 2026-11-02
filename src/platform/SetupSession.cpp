@@ -420,9 +420,26 @@ void SetupSession::goHomeAndWait()
             if (m_state != State::Waiting)
                 return;
             m_rescan.stop();
-            fail(tr("The light left its setup network but didn't show up on “%1”. If it couldn't join (a wrong "
-                    "password, say) it goes back to its setup network: scan Wi-Fi to check, and try again.")
-                     .arg(m_targetNetwork), false);
+            // Say which it is: back in setup mode (it couldn't join), or still trying.
+            note(tr("It hasn't shown up on “%1”. Checking whether it's back on its setup network…").arg(m_targetNetwork));
+            const QString setup = m_setupNetwork;
+            auto back = std::make_shared<bool>(false);
+            offThread([setup, back] {
+                bool secured = false;
+                QString error;
+                *back = WifiLink::find(setup, &secured, &error);
+                return QString();
+            }, [this, back](const QString &) {
+                if (*back)
+                    fail(tr("The light couldn't join “%1” and is back on its setup network. The password is probably "
+                            "right if other lights joined with it; older lights (such as the LIFX Z) can't always handle "
+                            "a network's security. Connect again and try Security: WPA2/WPA mixed, or another network.")
+                             .arg(m_targetNetwork), false);
+                else
+                    fail(tr("The light left its setup network but hasn't shown up on “%1” yet. It may still be trying: "
+                            "give it a few minutes, then Rescan network, or Scan Wi-Fi to see if it went back to setup mode.")
+                             .arg(m_targetNetwork), false);
+            });
         });
         m_deadline.start(m_config ? m_config->value(Config::SetupJoinTimeoutMs) : 120'000);
     });
