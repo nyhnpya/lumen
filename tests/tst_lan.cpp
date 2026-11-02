@@ -1,4 +1,5 @@
 #include "FakeBulb.h"
+#include "LifxCloud.h"
 #include "SetupCodes.h"
 #include "WifiScanner.h"
 #include "devices/DeviceListModel.h"
@@ -420,6 +421,89 @@ private slots:
         QCOMPARE(reloaded.scene(evening)->lights.first().color, scenes.scene(evening)->lights.first().color);
         scenes.remove(kitchenScene);
         QCOMPARE(SceneStore(&rig.manager, file).count(), 1);
+    }
+
+    void readsLifxCloudResponses()
+    {
+        bool ok = false;
+        const auto lights = LifxCloud::parseLights(R"([
+            {"id":"d073d5000001","label":"Bulb 1","connected":true,"group":{"id":"g1","name":"Kitchen"},"location":{"id":"l1"}},
+            {"id":"d073d5000002","label":"Bulb 2","connected":false,"group":{"id":"g2"}}])", &ok);
+        QVERIFY(ok);
+        QCOMPARE(lights.size(), 2);
+        QCOMPARE(lights[0].serial, QStringLiteral("d0:73:d5:00:00:01"));
+        QVERIFY(!lights[1].connected);
+
+        const auto scenes = LifxCloud::parseScenes(R"([{"uuid":"u-1","name":"Relax","updated_at":1700000000,"states":[
+            {"selector":"id:d073d5000001","power":"on","brightness":0.5,"color":{"hue":120,"saturation":1,"kelvin":3500}},
+            {"selector":"group_id:g2","brightness":0.25},
+            {"selector":"all","power":"off"}]}])", &ok);
+        QVERIFY(ok);
+        QCOMPARE(scenes.size(), 1);
+        QCOMPARE(scenes[0].states.size(), 3);
+        const auto &first = scenes[0].states[0];
+        QCOMPARE(first.fields, quint8(LifxCloud::State::Power | LifxCloud::State::Brightness | LifxCloud::State::Hue
+                                      | LifxCloud::State::Saturation | LifxCloud::State::Kelvin));
+        QCOMPARE(scenes[0].states[1].fields, quint8(LifxCloud::State::Brightness));
+        QCOMPARE(scenes[0].states[2].fields, quint8(LifxCloud::State::Power));
+        QVERIFY(!scenes[0].states[2].powered);
+
+        LifxCloud::parseScenes("{\"error\":\"unauthorized\"}", &ok);
+        QVERIFY(!ok);
+    }
+
+    void cloudScenesMatchLightsAndApplyPartially()
+    {
+        Rig rig(3);   // Bulb 1, 3 Kitchen (group 0101…); Bulb 2 Office (0202…)
+        for (auto &b : rig.bulbs)
+            b->state().color = { 0, 0, 65535, 2700 };
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.devices().size(), 3);
+        // Apply builds on what each light reports, so wait for its full state (the label comes with it).
+        QTRY_VERIFY([&] {
+            const QList<Device *> all = rig.manager.devices();
+            return std::all_of(all.begin(), all.end(), [](Device *d) { return !d->roomKey().isEmpty() && !d->label().isEmpty(); });
+        }());
+        SceneStore scenes(&rig.manager, {});
+        scenes.capture(QStringLiteral("Mine"), {}, 0);
+
+        const QString kitchen = QString(32, QLatin1Char('0')).replace(QStringLiteral("00"), QStringLiteral("01"));
+        SceneStore::ImportedState dimKitchen{ QStringLiteral("group_id:") + kitchen, SceneStore::Brightness, false, 0, 0, 0.25, 3500 };
+        SceneStore::ImportedState redBulb2{ QStringLiteral("id:d073d5000002"),
+                                            SceneStore::Power | SceneStore::Hue | SceneStore::Saturation, true, 0, 1, 0, 3500 };
+        scenes.setCloudScenes({ { QStringLiteral("u-1"), QStringLiteral("Cloudy"), QDateTime::currentDateTime(), { dimKitchen, redBulb2 } } });
+
+        // The cloud scene comes first, matched to three lights, and Lumen's own scene stays.
+        QCOMPARE(scenes.count(), 2);
+        const SceneStore::Scene *cloudy = scenes.scene(QStringLiteral("cloud:u-1"));
+        QVERIFY(cloudy);
+        QCOMPARE(cloudy->lights.size(), 3);
+        QVERIFY(scenes.scene(scenes.index(1).data(SceneStore::IdRole).toString())->cloudId.isEmpty());
+
+        // Read-only here, apart from the fade, which survives a re-sync.
+        scenes.rename(cloudy->id, QStringLiteral("Mine now"));
+        scenes.remove(cloudy->id);
+        scenes.setFade(cloudy->id, 1500);
+        QCOMPARE(scenes.scene(QStringLiteral("cloud:u-1"))->name, QStringLiteral("Cloudy"));
+        scenes.setCloudScenes({ { QStringLiteral("u-1"), QStringLiteral("Cloudy"), QDateTime::currentDateTime(), { dimKitchen, redBulb2 } } });
+        QCOMPARE(scenes.scene(QStringLiteral("cloud:u-1"))->fadeMs, 1500);
+        scenes.setFade(QStringLiteral("cloud:u-1"), 0);
+
+        // Applying sets only what the scene names: the Kitchen keeps its white, just dimmer;
+        // Bulb 2 turns red but keeps its brightness.
+        QSignalSpy applied(&scenes, &SceneStore::applied);
+        scenes.apply(QStringLiteral("cloud:u-1"));
+        QTRY_COMPARE(applied.size(), 1);
+        QCOMPARE(applied.first().at(2).toInt(), 0);
+        QCOMPARE(rig.bulbs[0]->state().color.brightness, quint16(16384));
+        QCOMPARE(rig.bulbs[0]->state().color.kelvin, quint16(2700));
+        QCOMPARE(rig.bulbs[0]->state().color.saturation, quint16(0));
+        QCOMPARE(rig.bulbs[1]->state().color.saturation, quint16(65535));
+        QCOMPARE(rig.bulbs[1]->state().color.brightness, quint16(65535));
+
+        // A sync without it removes it; Lumen's own scene is untouched.
+        scenes.setCloudScenes({});
+        QCOMPARE(scenes.count(), 1);
     }
 
     void regroupingMovesDeviceToAnotherRoom()

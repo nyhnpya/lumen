@@ -6,6 +6,7 @@ qt_add_library(lumen_platform STATIC
     SetupSession.h SetupSession.cpp
     SecretStore.h
     SetupCodes.h SetupCodes.cpp
+    LifxCloud.h LifxCloud.cpp
 )
 
 if(APPLE AND NOT IOS)

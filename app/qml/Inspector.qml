@@ -112,6 +112,9 @@ Panel {
                     ["Serial / MAC", inspector.d.serial],
                     ["IP / port", inspector.d.address + ":" + inspector.d.port],
                     ["Network", App.network(inspector.d) || "—"],
+                    ["LIFX Cloud", ({ linked: "Linked to your account", offline: "In your account, but the cloud can't reach it",
+                                      missing: "Not in your LIFX account: Alexa and the LIFX app can't see it" })
+                                   [(App.cloud.revision, App.cloud.status(inspector.d.serial))] || "—"],
                     ["Host firmware", (inspector.d.firmware || "—")
                         + (inspector.d.firmwareBuild && !isNaN(inspector.d.firmwareBuild) ? " (build " + Qt.formatDate(inspector.d.firmwareBuild, "yyyy-MM-dd") + ")" : "")
                         + (inspector.d.firmwareBehind ? " · " + inspector.d.newestFirmware + " seen here" : "")],

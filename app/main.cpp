@@ -9,6 +9,7 @@
 #include "scenes/SceneStore.h"
 #include "SetupCodes.h"
 #include "SetupSession.h"
+#include "LifxCloud.h"
 #include "WifiScanner.h"
 
 #include <QCommandLineParser>
@@ -30,7 +31,10 @@ int main(int argc, char *argv[])
 
     // Development: --sandbox keeps settings, scenes and logs apart from the real ones. Checked
     // before anything reads them.
-    if (QCoreApplication::arguments().contains(QStringLiteral("--sandbox"))) {
+    const bool sandboxed = QCoreApplication::arguments().contains(QStringLiteral("--sandbox"));
+    // Keychain entries too, so a sandboxed run never sees the real LIFX token or setup codes.
+    const QString keychain = sandboxed ? QStringLiteral(".sandbox") : QString();
+    if (sandboxed) {
         QStandardPaths::setTestModeEnabled(true);
         QGuiApplication::setOrganizationName(QStringLiteral("Federated Designs Sandbox"));
     }
@@ -74,7 +78,30 @@ int main(int argc, char *argv[])
     lumen::SetupSession setup(&manager, &discovery, &client, &config);
     lumen::SceneStore scenes(&manager, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                                            + QStringLiteral("/scenes.json"));
-    lumen::SetupCodes setupCodes(lumen::SecretStore::system(QStringLiteral("com.federateddesigns.lumen.setup-codes")), true);
+    // LIFX Cloud: the token lives in the Keychain, so Lumen signs in by itself at every launch.
+    lumen::LifxCloud cloud(lumen::SecretStore::system(QStringLiteral("com.federateddesigns.lumen.lifx-cloud") + keychain), &config);
+    const auto importCloudScenes = [&] {
+        QList<lumen::SceneStore::ImportedScene> imported;
+        for (const auto &s : cloud.scenes()) {
+            lumen::SceneStore::ImportedScene in{ s.uuid, s.name, s.updated, {} };
+            for (const auto &st : s.states)
+                in.states.append({ st.selector, st.fields, st.powered, st.hue, st.saturation, st.brightness, st.kelvin });
+            imported << in;
+        }
+        scenes.setCloudScenes(imported);
+    };
+    QObject::connect(&cloud, &lumen::LifxCloud::scenesUpdated, &scenes, importCloudScenes);
+    // Scenes name lights by serial; once discovery settles after lights come or go, match the
+    // cloud's scenes again (one re-match, however many lights changed).
+    QTimer rematch;
+    rematch.setSingleShot(true);
+    rematch.setInterval(2000);
+    QObject::connect(&rematch, &QTimer::timeout, &scenes, [&] {
+        if (cloud.sceneCount() > 0)
+            importCloudScenes();
+    });
+    QObject::connect(&manager, &lumen::DeviceManager::countChanged, &rematch, qOverload<>(&QTimer::start));
+    lumen::SetupCodes setupCodes(lumen::SecretStore::system(QStringLiteral("com.federateddesigns.lumen.setup-codes") + keychain), true);
     QObject::connect(&manager, &lumen::DeviceManager::deviceAdded, &setupCodes,
                      [&](lumen::Device *d) { setupCodes.adopt(d->serialString()); });
 
@@ -100,6 +127,7 @@ int main(int argc, char *argv[])
         backends->setProperty("setupCodes", QVariant::fromValue(&setupCodes));
         backends->setProperty("setup", QVariant::fromValue(&setup));
         backends->setProperty("scenes", QVariant::fromValue(&scenes));
+        backends->setProperty("cloud", QVariant::fromValue(&cloud));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

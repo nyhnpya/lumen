@@ -14,12 +14,13 @@ Panel {
     readonly property var columns: [
         { title: "Label", width: 0 },        // takes the rest
         { title: "Room", width: 100 },
-        { title: "Product", width: 140 },
-        { title: "FW", width: 58 },
-        { title: "Network", width: 160 },
-        { title: "Signal", width: 96 },
+        { title: "Product", width: 130 },
+        { title: "FW", width: 54 },
+        { title: "Network", width: 150 },
+        { title: "Cloud", width: 80 },
+        { title: "Signal", width: 92 },
     ]
-    readonly property int fixedWidth: 554            // all but Label
+    readonly property int fixedWidth: 606            // all but Label
     readonly property int minimumWidth: fixedWidth + 150
 
     Column {
@@ -143,9 +144,9 @@ Panel {
                                 }
                             }
                             Cell { width: 100; text: row.device.group || "—" }
-                            Cell { width: 140; text: row.device.productName || "—" }
+                            Cell { width: 130; text: row.device.productName || "—" }
                             Cell {
-                                width: 58
+                                width: 54
                                 mono: true
                                 text: row.device.firmware || "—"
                                 color: row.device.firmwareBehind ? Theme.warn : Theme.muted
@@ -154,12 +155,20 @@ Panel {
                                 MouseArea { id: fwHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
                             }
                             Cell {
-                                width: 160
+                                width: 150
                                 text: App.network(row.device) || "—"
                                 color: Theme.muted
                             }
+                            // Whether the LIFX account knows this light (Alexa and the LIFX app go through it).
+                            Cell {
+                                readonly property string state: (App.cloud.revision, App.cloud.status(row.device.serial))
+                                width: 80
+                                text: ({ linked: "Linked", offline: "Offline", missing: "Missing" })[state] || "—"
+                                color: state === "linked" ? Theme.ok : state === "offline" ? Theme.warn
+                                     : state === "missing" ? Theme.crit : Theme.faint
+                            }
                             Item {
-                                width: 96
+                                width: 92
                                 height: 48
                                 SignalBars {
                                     x: 10

@@ -14,6 +14,8 @@
 #include <QTimer>
 #include <QUuid>
 
+#include <cmath>
+
 namespace lumen {
 
 using namespace lifx;
@@ -66,6 +68,7 @@ QVariant SceneStore::data(const QModelIndex &index, int role) const
         return rooms.join(QStringLiteral(", "));
     }
     case ModifiedRole: return s.modified;
+    case CloudRole: return !s.cloudId.isEmpty();
     default: return {};
     }
 }
@@ -73,7 +76,8 @@ QVariant SceneStore::data(const QModelIndex &index, int role) const
 QHash<int, QByteArray> SceneStore::roleNames() const
 {
     return { { IdRole, "sceneId" }, { NameRole, "name" }, { FadeRole, "fadeMs" }, { LightCountRole, "lightCount" },
-             { OnCountRole, "onCount" }, { ColorsRole, "colors" }, { RoomsRole, "rooms" }, { ModifiedRole, "modified" } };
+             { OnCountRole, "onCount" }, { ColorsRole, "colors" }, { RoomsRole, "rooms" }, { ModifiedRole, "modified" },
+             { CloudRole, "cloud" } };
 }
 
 const SceneStore::Scene *SceneStore::scene(const QString &id) const
@@ -126,7 +130,7 @@ QString SceneStore::capture(const QString &name, const QStringList &groupIds, in
 void SceneStore::update(const QString &id)
 {
     const int i = indexOf(id);
-    if (i < 0)
+    if (i < 0 || !m_scenes[i].cloudId.isEmpty())
         return;
     Scene &s = m_scenes[i];
     for (Light &l : s.lights) {
@@ -158,21 +162,33 @@ void SceneStore::apply(const QString &id)
             missing << l.serial;
             continue;
         }
-        if (l.powered) {
-            // Colour first, instantly if the light is off so it never shows its old colour, then
-            // fade it on.
-            m_outstanding.insert(l.serial, 2);
-            const Hsbk &c = l.color;
+        // The parts this scene sets, over what the light has now.
+        Hsbk c = d->targetHsbk();
+        if (l.fields & Hue) c.hue = l.color.hue;
+        if (l.fields & Saturation) c.saturation = l.color.saturation;
+        if (l.fields & Brightness) c.brightness = l.color.brightness;
+        if (l.fields & Kelvin) c.kelvin = l.color.kelvin;
+        const bool setsColor = l.fields & (Hue | Saturation | Brightness | Kelvin);
+        const bool setsPower = l.fields & Power;
+        m_outstanding.insert(l.serial, int(setsColor) + int(setsPower));
+        if (m_outstanding.value(l.serial) == 0) {
+            missing << l.serial;   // nothing to do for it; counted as done below
+            m_outstanding.remove(l.serial);
+            continue;
+        }
+        // Colour first, instantly if the light is off so it never shows its old colour, then fade
+        // it on (or off). A light the scene leaves off still gets its colour, ready for next time,
+        // as LIFX does.
+        if (setsColor)
             m_manager->setColor(l.serial, c.hue / 65535.0 * 360.0, c.saturation / 65535.0, c.brightness / 65535.0,
                                 c.kelvin, d->powered() ? s.fadeMs : 0, m_manager->reliable());
-            m_manager->setPower(l.serial, true, s.fadeMs, m_manager->reliable());
-        } else {
-            m_outstanding.insert(l.serial, 1);
-            m_manager->setPower(l.serial, false, s.fadeMs, m_manager->reliable());
-        }
+        if (setsPower)
+            m_manager->setPower(l.serial, l.powered, s.fadeMs, m_manager->reliable());
     }
-    for (const QString &serial : std::as_const(missing))
-        finishLight(serial, false);
+    for (const QString &serial : std::as_const(missing)) {
+        const Device *d = m_manager->find(serial);
+        finishLight(serial, d && d->online());   // online but nothing to change is a success
+    }
 
     // A request replaced by a newer one (someone changed the light meanwhile) never settles; don't
     // wait for it forever.
@@ -221,7 +237,7 @@ void SceneStore::finishLight(const QString &serial, bool ok)
 void SceneStore::rename(const QString &id, const QString &name)
 {
     const int i = indexOf(id);
-    if (i < 0 || name.trimmed().isEmpty())
+    if (i < 0 || name.trimmed().isEmpty() || !m_scenes[i].cloudId.isEmpty())
         return;
     m_scenes[i].name = name.trimmed();
     m_scenes[i].modified = QDateTime::currentDateTime();
@@ -241,11 +257,61 @@ void SceneStore::setFade(const QString &id, int fadeMs)
 void SceneStore::remove(const QString &id)
 {
     const int i = indexOf(id);
-    if (i < 0)
+    if (i < 0 || !m_scenes[i].cloudId.isEmpty())
         return;
     beginRemoveRows({}, i, i);
     m_scenes.removeAt(i);
     endRemoveRows();
+    emit countChanged();
+    save();
+}
+
+void SceneStore::setCloudScenes(const QList<ImportedScene> &imported)
+{
+    const auto toWord = [](double fraction) { return quint16(qRound(qBound(0.0, fraction, 1.0) * 65535)); };
+
+    QList<Scene> cloud;
+    for (const ImportedScene &in : imported) {
+        Scene s;
+        s.id = QStringLiteral("cloud:") + in.uuid;
+        s.cloudId = in.uuid;
+        s.name = in.name;
+        s.created = s.modified = in.updated;
+        if (const Scene *previous = scene(s.id))
+            s.fadeMs = previous->fadeMs;   // the fade is ours to choose
+        for (const ImportedState &st : in.states) {
+            // Expand the selector to lights; later entries override earlier ones for a light.
+            const auto [kind, value] = [&] {
+                const qsizetype colon = st.selector.indexOf(QLatin1Char(':'));
+                return colon < 0 ? std::pair(st.selector, QString()) : std::pair(st.selector.left(colon), st.selector.mid(colon + 1));
+            }();
+            for (const Device *d : m_manager->devices()) {
+                const QString compact = d->serialString().remove(QLatin1Char(':'));
+                const bool match = kind == QLatin1String("all")
+                    || (kind == QLatin1String("id") && value.compare(compact, Qt::CaseInsensitive) == 0)
+                    || (kind == QLatin1String("group_id") && value == d->groupId())
+                    || (kind == QLatin1String("location_id") && value == d->locationId())
+                    || (kind == QLatin1String("label") && value == d->label());
+                if (!match)
+                    continue;
+                Light light{ d->serialString(), d->label(), d->group(), st.powered,
+                             { quint16(qRound(std::fmod(st.hue, 360.0) / 360.0 * 65535)) , toWord(st.saturation),
+                               toWord(st.brightness), quint16(st.kelvin) },
+                             st.fields };
+                const auto existing = std::find_if(s.lights.begin(), s.lights.end(), [&](const Light &l) { return l.serial == light.serial; });
+                if (existing != s.lights.end())
+                    *existing = light;
+                else
+                    s.lights << light;
+            }
+        }
+        cloud << s;
+    }
+
+    beginResetModel();
+    m_scenes.removeIf([](const Scene &s) { return !s.cloudId.isEmpty(); });
+    m_scenes = cloud + m_scenes;   // the account's scenes first, then Lumen's own
+    endResetModel();
     emit countChanged();
     save();
 }
@@ -269,8 +335,10 @@ void SceneStore::load()
             s.lights << Light{ l.value(QStringLiteral("serial")).toString(), l.value(QStringLiteral("label")).toString(),
                                l.value(QStringLiteral("room")).toString(), l.value(QStringLiteral("on")).toBool(),
                                { quint16(hsbk.at(0).toInt()), quint16(hsbk.at(1).toInt()), quint16(hsbk.at(2).toInt()),
-                                 quint16(hsbk.at(3).toInt(3500)) } };
+                                 quint16(hsbk.at(3).toInt(3500)) },
+                               quint8(l.value(QStringLiteral("fields")).toInt(AllFields)) };
         }
+        s.cloudId = o.value(QStringLiteral("cloudId")).toString();
         if (!s.id.isEmpty())
             m_scenes << s;
     }
@@ -286,11 +354,13 @@ void SceneStore::save() const
         for (const Light &l : s.lights) {
             lights << QJsonObject{ { QStringLiteral("serial"), l.serial }, { QStringLiteral("label"), l.label },
                                    { QStringLiteral("room"), l.room }, { QStringLiteral("on"), l.powered },
-                                   { QStringLiteral("hsbk"), QJsonArray{ l.color.hue, l.color.saturation, l.color.brightness, l.color.kelvin } } };
+                                   { QStringLiteral("hsbk"), QJsonArray{ l.color.hue, l.color.saturation, l.color.brightness, l.color.kelvin } },
+                                   { QStringLiteral("fields"), l.fields } };
         }
         scenes << QJsonObject{ { QStringLiteral("id"), s.id }, { QStringLiteral("name"), s.name }, { QStringLiteral("fadeMs"), s.fadeMs },
                                { QStringLiteral("created"), s.created.toString(Qt::ISODate) },
-                               { QStringLiteral("modified"), s.modified.toString(Qt::ISODate) }, { QStringLiteral("lights"), lights } };
+                               { QStringLiteral("modified"), s.modified.toString(Qt::ISODate) }, { QStringLiteral("lights"), lights },
+                               { QStringLiteral("cloudId"), s.cloudId } };
     }
     QDir().mkpath(QFileInfo(m_file).absolutePath());
     // Write to a temporary file and swap it in, so a crash mid-save never loses the scenes.

@@ -29,6 +29,9 @@ public:
         WifiScanIntervalMs,
         GatewayRefreshMs,
         GatewayTimeoutMs,
+        // LIFX Cloud
+        CloudRefreshMs,
+        CloudTimeoutMs,
         // Setting lights up
         SetupFindTimeoutMs,
         SetupLeaveTimeoutMs,

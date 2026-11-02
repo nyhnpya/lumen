@@ -10,6 +10,7 @@ Flickable {
 
     property bool narrow: false
     property bool capturing: false
+    property bool cloudHint: false
     // Last apply result per scene id: { done, failed: [labels] }.
     property var results: ({})
 
@@ -62,10 +63,9 @@ Flickable {
                 Layout.alignment: Qt.AlignBottom | (view.narrow ? Qt.AlignLeft : Qt.AlignRight)
                 spacing: 8
                 LumenButton {
-                    text: "Sync with LIFX Cloud"
-                    enabled: false
-                    ToolTip.visible: hovered
-                    ToolTip.text: "Comes with LIFX Cloud support"
+                    text: App.cloud.busy ? "Syncing…" : "Sync with LIFX Cloud"
+                    enabled: !App.cloud.busy
+                    onClicked: App.cloud.hasToken ? App.cloud.refresh() : view.cloudHint = true
                 }
                 LumenButton {
                     kind: "primary"
@@ -74,6 +74,16 @@ Flickable {
                     onClicked: { view.capturing = true; sceneName.forceActiveFocus() }
                 }
             }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: (view.cloudHint && !App.cloud.hasToken) || !!App.cloud.error
+            wrapMode: Text.Wrap
+            text: App.cloud.error || "To see your LIFX app scenes here, connect your LIFX account in Settings › LIFX Cloud."
+            color: App.cloud.error ? Theme.crit : Theme.warn
+            font.family: Theme.fontBody
+            font.pixelSize: Theme.sizeSmall
         }
 
         // Capture: name, rooms, fade.
@@ -197,8 +207,9 @@ Flickable {
         Text {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "Scenes are kept on this computer and applied over your network with Reliable delivery: colour first, "
-                  + "then each light fades on. Syncing with LIFX Cloud, so the LIFX app and Alexa can use them, comes later."
+            text: "Scenes are applied over your network with Reliable delivery: colour first, then each light fades on. "
+                  + "“In LIFX Cloud” scenes come from your LIFX app and are edited there. “Only in Lumen” scenes stay on "
+                  + "this computer: LIFX doesn't let other apps add scenes to your account."
             color: Theme.faint
             font.family: Theme.fontBody
             font.pixelSize: Theme.sizeMeta

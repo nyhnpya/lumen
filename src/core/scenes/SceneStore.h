@@ -25,6 +25,10 @@ class SceneStore : public QAbstractListModel
     Q_PROPERTY(QStringList applyFailed READ applyFailed NOTIFY progressChanged)   // labels that didn't
 
 public:
+    // Which parts of a light's state a scene sets. Captured scenes set everything; LIFX Cloud
+    // scenes can set any subset, and the rest of the light is left as it is.
+    enum Field : quint8 { Hue = 1, Saturation = 2, Brightness = 4, Kelvin = 8, Power = 16, AllFields = 31 };
+
     struct Light
     {
         QString serial;
@@ -32,6 +36,7 @@ public:
         QString room;
         bool powered = false;
         lifx::Hsbk color;
+        quint8 fields = AllFields;
     };
 
     struct Scene
@@ -41,9 +46,28 @@ public:
         int fadeMs = 500;
         QList<Light> lights;
         QDateTime created, modified;
+        QString cloudId;   // LIFX Cloud scene uuid; such scenes are read-only here
     };
 
-    enum Role { IdRole = Qt::UserRole + 1, NameRole, FadeRole, LightCountRole, OnCountRole, ColorsRole, RoomsRole, ModifiedRole };
+    // A scene as LIFX Cloud describes it, before its selectors are matched to lights.
+    struct ImportedState
+    {
+        QString selector;  // "id:d073d5…", "group_id:…", "location_id:…", "label:…", "all"
+        quint8 fields = 0;
+        bool powered = false;
+        double hue = 0, saturation = 0, brightness = 0;   // degrees, 0-1, 0-1
+        int kelvin = 3500;
+    };
+    struct ImportedScene
+    {
+        QString uuid;
+        QString name;
+        QDateTime updated;
+        QList<ImportedState> states;
+    };
+
+    enum Role { IdRole = Qt::UserRole + 1, NameRole, FadeRole, LightCountRole, OnCountRole, ColorsRole, RoomsRole, ModifiedRole,
+                CloudRole };
 
     // `file`: where scenes are kept; empty keeps them in memory only (tests).
     SceneStore(DeviceManager *manager, const QString &file, QObject *parent = nullptr);
@@ -67,6 +91,10 @@ public:
     Q_INVOKABLE void rename(const QString &id, const QString &name);
     Q_INVOKABLE void setFade(const QString &id, int fadeMs);
     Q_INVOKABLE void remove(const QString &id);
+
+    // Replaces the LIFX Cloud scenes with these, matching their selectors to known lights. Lumen's
+    // own scenes are untouched; a cloud scene keeps the fade chosen here.
+    void setCloudScenes(const QList<ImportedScene> &scenes);
 
 signals:
     void countChanged();

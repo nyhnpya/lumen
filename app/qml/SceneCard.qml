@@ -14,6 +14,7 @@ Rectangle {
     required property int onCount
     required property var colors
     required property string rooms
+    required property bool cloud            // from LIFX Cloud: read-only here except the fade
     property var result: undefined          // { done, failed } from the last apply
 
     readonly property bool applying: App.scenes.applying === sceneId
@@ -103,7 +104,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 visible: card.mode === "" || card.mode === "more"
-                Pill { text: "Only in Lumen"; tone: Theme.info }
+                Pill { text: card.cloud ? "In LIFX Cloud" : "Only in Lumen"; tone: card.cloud ? Theme.ok : Theme.info }
                 Item { Layout.fillWidth: true }
                 LumenButton {
                     kind: "ghost"
@@ -127,10 +128,24 @@ Rectangle {
                 visible: card.mode === "more"
                 spacing: 8
                 LumenButton {
+                    visible: !card.cloud
                     text: "Update from lights now"
                     onClicked: { App.scenes.update(card.sceneId); card.mode = "" }
                 }
-                LumenButton { text: "Rename"; onClicked: { card.mode = "rename"; renameField.text = card.name; renameField.forceActiveFocus() } }
+                LumenButton {
+                    visible: !card.cloud
+                    text: "Rename"
+                    onClicked: { card.mode = "rename"; renameField.text = card.name; renameField.forceActiveFocus() }
+                }
+                Text {
+                    visible: card.cloud
+                    width: card.width - 32   // the card, not the Flow: that would size itself from this text
+                    wrapMode: Text.Wrap
+                    text: "Change this scene in the LIFX app; Lumen picks up the change at the next sync. The fade is Lumen's own."
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                }
                 RowLayout {
                     spacing: 6
                     NumberField {
@@ -148,7 +163,7 @@ Rectangle {
                         font.pixelSize: Theme.sizeSmall
                     }
                 }
-                LumenButton { kind: "danger"; text: "Delete"; onClicked: card.mode = "delete" }
+                LumenButton { visible: !card.cloud; kind: "danger"; text: "Delete"; onClicked: card.mode = "delete" }
             }
 
             RowLayout {

@@ -64,6 +64,113 @@ Flickable {
             }
         }
 
+        // LIFX Cloud: one token, kept in the Keychain; Lumen signs in by itself after that.
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 10
+
+            Text {
+                text: "LIFX Cloud"
+                color: Theme.text
+                font.family: Theme.fontDisplay
+                font.pixelSize: Theme.sizeH2
+                font.weight: Font.DemiBold
+            }
+            Panel {
+                Layout.fillWidth: true
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 14
+
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: App.cloud.hasToken
+                              ? "Signed in. Lumen reads your LIFX app scenes and which lights your account knows, "
+                                + "and signs in by itself every time it starts."
+                              : "Connect your LIFX account to see the scenes you made in the LIFX app. LIFX only lets apps "
+                                + "in with a personal access token: open cloud.lifx.com, log in, generate a token "
+                                + "named Lumen, copy it, and paste it here. It's kept in your Keychain."
+                        color: Theme.muted
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+
+                    // Not signed in: get and paste a token.
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        visible: !App.cloud.hasToken
+                        spacing: 10
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            LumenField {
+                                id: token
+                                Layout.fillWidth: true
+                                echoMode: TextInput.Password
+                                placeholderText: "Personal access token"
+                                onAccepted: connectCloud.clicked()
+                                Accessible.name: "LIFX Cloud token"
+                            }
+                            LumenButton {
+                                kind: "ghost"
+                                text: "Paste from clipboard"
+                                onClicked: { token.selectAll(); token.paste() }
+                            }
+                        }
+                        RowLayout {
+                            spacing: 8
+                            LumenButton {
+                                text: "Open cloud.lifx.com"
+                                onClicked: Qt.openUrlExternally("https://cloud.lifx.com/settings")
+                            }
+                            LumenButton {
+                                id: connectCloud
+                                kind: "primary"
+                                text: App.cloud.busy ? "Checking…" : "Connect"
+                                enabled: !App.cloud.busy && token.text.trim().length > 0
+                                onClicked: App.cloud.setToken(token.text)
+                            }
+                        }
+                    }
+
+                    // Signed in: status, sync, sign out.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: App.cloud.hasToken
+                        spacing: 8
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            text: isNaN(App.cloud.lastSync) || !App.cloud.lastSync
+                                  ? (App.cloud.busy ? "Reading your account…" : "Not read yet.")
+                                  : App.cloud.lightCount + " lights and " + App.cloud.sceneCount + " scenes in your account · read "
+                                    + Qt.formatTime(App.cloud.lastSync, "h:mm ap")
+                            color: Theme.text
+                            font.family: Theme.fontBody
+                            font.pixelSize: Theme.sizeSmall
+                        }
+                        LumenButton {
+                            text: App.cloud.busy ? "Reading…" : "Sync now"
+                            enabled: !App.cloud.busy
+                            onClicked: App.cloud.refresh()
+                        }
+                        LumenButton { kind: "ghost"; text: "Sign out"; onClicked: { token.text = ""; App.cloud.signOut() } }
+                    }
+
+                    Text {
+                        visible: !!App.cloud.error
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: App.cloud.error
+                        color: Theme.crit
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+                }
+            }
+        }
+
         // AT&T gateway: which network each light is on.
         ColumnLayout {
             Layout.fillWidth: true

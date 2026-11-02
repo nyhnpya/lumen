@@ -35,6 +35,12 @@ constexpr std::array<Config::Field, Config::KeyCount> kFields{ {
     { "gatewayTimeoutMs", "Finding lights", "Gateway read timeout", "ms", 2'000, 120'000, 1'000, 30'000,
       "How long to wait for the gateway's device list. AT&T gateways can take over 10 seconds to produce it." },
 
+    { "cloudRefreshMs", "LIFX Cloud", "Read LIFX Cloud every", "ms", 0, 3'600'000, 30'000, 300'000,
+      "How often Lumen re-reads your LIFX Cloud lights and scenes. 0 reads only when you press Sync. "
+      "LIFX allows 120 requests a minute; each read uses two." },
+    { "cloudTimeoutMs", "LIFX Cloud", "LIFX Cloud timeout", "ms", 2'000, 120'000, 1'000, 15'000,
+      "How long to wait for LIFX Cloud to answer." },
+
     { "setupFindTimeoutMs", "Setting lights up", "Find the light on its setup network", "ms", 5'000, 120'000, 1'000, 20'000,
       "After joining a light's setup network, how long to look for the light before giving up and going back." },
     { "setupLeaveTimeoutMs", "Setting lights up", "Wait for the light to switch networks", "ms", 5'000, 180'000, 1'000, 30'000,
