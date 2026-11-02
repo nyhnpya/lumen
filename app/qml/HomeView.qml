@@ -10,6 +10,7 @@ Flickable {
     property bool narrow: false
     property string selectedSerial
     signal openDevice(var device)
+    signal openGroup(string title, var lights)
 
     contentWidth: width
     contentHeight: column.implicitHeight + topMargin + bottomMargin
@@ -88,6 +89,14 @@ Flickable {
             Layout.fillWidth: true
         }
 
+        // Every light at once.
+        LumenButton {
+            Layout.topMargin: -12
+            text: "Adjust all lights"
+            enabled: App.rooms.deviceCount > App.rooms.offlineCount
+            onClicked: view.openGroup("All lights", App.manager.allDevices())
+        }
+
         OnNowStrip {
             Layout.fillWidth: true
             onJumpTo: room => view.scrollToRoom(room)
@@ -101,6 +110,7 @@ Flickable {
                 narrow: view.narrow
                 selectedSerial: view.selectedSerial
                 onOpenDevice: d => view.openDevice(d)
+                onOpenGroup: (title, lights) => view.openGroup(title, lights)
             }
         }
     }

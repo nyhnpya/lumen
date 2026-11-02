@@ -10,6 +10,7 @@ ColumnLayout {
     property bool narrow: false
     property string selectedSerial
     signal openDevice(var device)
+    signal openGroup(string title, var lights)
 
     spacing: 14
 
@@ -51,6 +52,13 @@ ColumnLayout {
             onPreview: v => App.manager.setGroupBrightness(section.room.groupId, v, true)
             onCommit: v => App.manager.setGroupBrightness(section.room.groupId, v, false)
             Accessible.name: section.room.name + " brightness"
+        }
+        LumenButton {
+            kind: "ghost"
+            text: "Adjust"
+            enabled: section.room.count > section.room.offlineCount
+            onClicked: section.openGroup(section.room.name, section.room.devices)
+            Accessible.name: "Adjust every light in " + section.room.name
         }
         LumenButton {
             kind: "ghost"

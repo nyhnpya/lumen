@@ -413,6 +413,48 @@ void DeviceManager::forget(const QString &serial)
     d->deleteLater();
 }
 
+void DeviceManager::setPowerFor(const QStringList &serials, bool on)
+{
+    for (const QString &serial : serials)
+        setPower(serial, on);
+}
+
+void DeviceManager::setBrightnessFor(const QStringList &serials, double brightness, bool preview)
+{
+    for (const QString &serial : serials)
+        setBrightness(serial, brightness, preview);
+}
+
+void DeviceManager::setWhiteFor(const QStringList &serials, int kelvin, bool preview)
+{
+    for (const QString &serial : serials)
+        setWhite(serial, kelvin, preview);
+}
+
+void DeviceManager::setHueSaturationFor(const QStringList &serials, double hue, double saturation, bool preview)
+{
+    for (const QString &serial : serials)
+        setHueSaturation(serial, hue, saturation, preview);
+}
+
+void DeviceManager::copyLight(const QString &from, const QStringList &to)
+{
+    const Device *source = find(from);
+    if (!source)
+        return;
+    const Hsbk c = source->targetHsbk();
+    const bool on = source->targetPowered();
+    for (const QString &serial : to) {
+        Device *d = find(serial);
+        if (!d || d == source)
+            continue;
+        // Colour first, instantly if the target is off, so it never shows its old colour.
+        setColor(serial, c.hue / 65535.0 * 360.0, c.saturation / 65535.0, c.brightness / 65535.0, c.kelvin,
+                 d->targetPowered() ? -1 : 0, reliable());
+        setPower(serial, on, -1, reliable());
+    }
+}
+
 QString DeviceManager::newGroupId()
 {
     return QString::fromLatin1(QUuid::createUuid().toRfc4122().toHex());

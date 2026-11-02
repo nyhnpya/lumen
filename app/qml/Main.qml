@@ -45,7 +45,8 @@ ApplicationWindow {
         HomeView {
             narrow: window.narrow
             selectedSerial: drawer.opened && drawer.device ? drawer.device.serial : ""
-            onOpenDevice: device => { drawer.device = device; drawer.open() }
+            onOpenDevice: device => drawer.openLight(device)
+            onOpenGroup: (title, lights) => drawer.openGroup(title, lights)
         }
         ScenesView {
             narrow: window.narrow

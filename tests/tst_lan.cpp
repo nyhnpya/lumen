@@ -506,6 +506,40 @@ private slots:
         QCOMPARE(scenes.count(), 1);
     }
 
+    void groupControlsAndCopyingALight()
+    {
+        Rig rig(3);
+        rig.bulbs[0]->state().color = { 43690, 65535, 30000, 3500 };   // blue, dim
+        rig.bulbs[2]->state().powered = false;
+        rig.discovery.start();
+        QTRY_COMPARE(rig.manager.devices().size(), 3);
+        QTRY_VERIFY([&] {
+            const QList<Device *> all = rig.manager.devices();
+            return std::all_of(all.begin(), all.end(), [](Device *d) { return !d->label().isEmpty(); });
+        }());
+        const QString s1 = serialToString(rig.bulbs[0]->serial()), s2 = serialToString(rig.bulbs[1]->serial()),
+                      s3 = serialToString(rig.bulbs[2]->serial());
+
+        // Copy Bulb 1 onto Bulbs 2 and 3: same colour, brightness and power; Bulb 3 turns on.
+        rig.manager.copyLight(s1, { s2, s3, s1 });
+        QTRY_COMPARE(rig.bulbs[1]->state().color.hue, quint16(43690));
+        QTRY_VERIFY(rig.bulbs[2]->state().powered);
+        QTRY_COMPARE(rig.bulbs[2]->state().color.brightness, quint16(30000));
+        QCOMPARE(rig.bulbs[2]->state().color.saturation, quint16(65535));
+
+        // One change, several lights.
+        rig.manager.setBrightnessFor({ s1, s2, s3 }, 1.0);
+        QTRY_VERIFY(std::all_of(rig.bulbs.begin(), rig.bulbs.end(),
+                                [](const auto &b) { return b->state().color.brightness == 65535; }));
+        rig.manager.setWhiteFor({ s1, s3 }, 2700);
+        QTRY_COMPARE(rig.bulbs[2]->state().color.kelvin, quint16(2700));
+        QCOMPARE(rig.bulbs[2]->state().color.saturation, quint16(0));
+        QCOMPARE(rig.bulbs[1]->state().color.saturation, quint16(65535));   // not in the list
+        rig.manager.setPowerFor({ s1, s2, s3 }, false);
+        QTRY_VERIFY(std::none_of(rig.bulbs.begin(), rig.bulbs.end(), [](const auto &b) { return b->state().powered; }));
+        QCOMPARE(rig.manager.allDevices().size(), 3);
+    }
+
     void regroupingMovesDeviceToAnotherRoom()
     {
         Rig rig(2);

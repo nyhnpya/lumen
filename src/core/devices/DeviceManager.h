@@ -61,6 +61,17 @@ public:
     // Dims the lights that are on; if none are, turns the whole room on at this brightness.
     Q_INVOKABLE void setGroupBrightness(const QString &groupId, double brightness, bool preview = false);
 
+    // The same change to several lights (a room, the house, a selection), by serial.
+    Q_INVOKABLE void setPowerFor(const QStringList &serials, bool on);
+    Q_INVOKABLE void setBrightnessFor(const QStringList &serials, double brightness, bool preview = false);
+    Q_INVOKABLE void setWhiteFor(const QStringList &serials, int kelvin, bool preview = false);
+    Q_INVOKABLE void setHueSaturationFor(const QStringList &serials, double hue, double saturation, bool preview = false);
+    // Makes each of `to` look like `from`: its colour, brightness, white temperature and power, as
+    // requested or reported. Reliable, with the configured fade.
+    Q_INVOKABLE void copyLight(const QString &from, const QStringList &to);
+    // Every device, for "all lights" views.
+    Q_INVOKABLE QList<QObject *> allDevices() const { return { m_ordered.begin(), m_ordered.end() }; }
+
     void setPower(const QString &serial, bool on, int durationMs, const Qos &qos);
     void setColor(const QString &serial, double hue, double saturation, double brightness, int kelvin,
                   int durationMs, const Qos &qos);
