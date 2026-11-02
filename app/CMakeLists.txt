@@ -59,6 +59,17 @@ qt_add_resources(lumen lumen_fonts
     FILES fonts/BricolageGrotesque.ttf fonts/Figtree.ttf fonts/JetBrainsMono.ttf
 )
 
+# App icon, drawn in icon/lumen.svg; icon/make-icon.sh regenerates the .icns and .png from it.
+qt_add_resources(lumen lumen_icon
+    PREFIX /lumen
+    BASE icon
+    FILES icon/lumen.png
+)
+if(APPLE)
+    target_sources(lumen PRIVATE icon/lumen.icns)
+    set_source_files_properties(icon/lumen.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+endif()
+
 set_target_properties(lumen PROPERTIES
     OUTPUT_NAME Lumen
     MACOSX_BUNDLE TRUE

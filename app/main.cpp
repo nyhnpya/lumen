@@ -18,6 +18,7 @@
 #include <QDirIterator>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QStandardPaths>
@@ -30,6 +31,8 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName(QStringLiteral("Lumen"));
     QGuiApplication::setOrganizationName(QStringLiteral("Federated Designs"));
     QGuiApplication::setOrganizationDomain(QStringLiteral("federateddesigns.com"));
+    // macOS takes the Dock icon from the bundle's lumen.icns; elsewhere windows use this.
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/lumen/lumen.png")));
 
     // Development: --sandbox keeps settings, scenes and logs apart from the real ones. Checked
     // before anything reads them.
