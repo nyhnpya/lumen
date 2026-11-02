@@ -17,6 +17,7 @@ QtObject {
     property var scenes      // SceneStore: captured scenes, applied over the LAN
     property var cloud       // LifxCloud: the LIFX account's lights and scenes
     property var audit       // Audit: fleet health findings
+    property var dock        // Dock: whether Lumen shows in the macOS Dock or runs from the menu bar
 
     // How a device is connected, from the gateway; "" when unknown.
     function network(d) { return gateway ? (gateway.revision, gateway.describe(d.address, d.serial)) : "" }

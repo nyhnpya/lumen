@@ -64,6 +64,53 @@ Flickable {
             }
         }
 
+        // Mac: in the Dock, or only in the menu bar.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: App.dock.supported
+            spacing: 10
+
+            Text {
+                text: "Mac"
+                color: Theme.text
+                font.family: Theme.fontDisplay
+                font.pixelSize: Theme.sizeH2
+                font.weight: Font.DemiBold
+            }
+            Panel {
+                Layout.fillWidth: true
+                RowLayout {
+                    width: parent.width
+                    spacing: 16
+                    Column {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Text {
+                            text: "Show in Dock"
+                            color: Theme.text
+                            font.family: Theme.fontBody
+                            font.pixelSize: Theme.sizeBody
+                            font.weight: Font.Medium
+                        }
+                        Text {
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            text: "Lumen is always in the menu bar. Turn this off to keep it out of the Dock and the app "
+                                  + "switcher, and open this window from the menu bar instead."
+                            color: Theme.muted
+                            font.family: Theme.fontBody
+                            font.pixelSize: Theme.sizeSmall
+                        }
+                    }
+                    GlowSwitch {
+                        checked: App.dock.shown
+                        onClicked: App.dock.shown = !App.dock.shown
+                        Accessible.name: "Show in Dock"
+                    }
+                }
+            }
+        }
+
         // LIFX Cloud: one token, kept in the Keychain; Lumen signs in by itself after that.
         ColumnLayout {
             Layout.fillWidth: true

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
+  <!-- Menu bar glyph: the light and one halo ring, in black; macOS tints it (a template image). -->
+  <circle cx="9" cy="9" r="4.3" fill="#000"/>
+  <circle cx="9" cy="9" r="7.4" fill="none" stroke="#000" stroke-width="1.5" stroke-opacity="0.55"/>
+</svg>

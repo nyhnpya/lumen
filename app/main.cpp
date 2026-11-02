@@ -11,6 +11,7 @@
 #include "scenes/SceneStore.h"
 #include "SetupCodes.h"
 #include "SetupSession.h"
+#include "Dock.h"
 #include "LifxCloud.h"
 #include "WifiScanner.h"
 
@@ -113,6 +114,10 @@ int main(int argc, char *argv[])
     QObject::connect(&manager, &lumen::DeviceManager::deviceAdded, &setupCodes,
                      [&](lumen::Device *d) { setupCodes.adopt(d->serialString()); });
 
+    // Lumen keeps running in the menu bar when its window is closed; Quit is in the menu bar panel.
+    lumen::Dock dock;
+    QGuiApplication::setQuitOnLastWindowClosed(false);
+
     lumen::Audit audit(&manager);
     audit.setCloudStatus([&cloud](const QString &serial) { return cloud.status(serial); });
     audit.setHasSetupCode([&setupCodes](const QString &serial) { return setupCodes.has(serial); });
@@ -144,6 +149,7 @@ int main(int argc, char *argv[])
         backends->setProperty("scenes", QVariant::fromValue(&scenes));
         backends->setProperty("cloud", QVariant::fromValue(&cloud));
         backends->setProperty("audit", QVariant::fromValue(&audit));
+        backends->setProperty("dock", QVariant::fromValue(&dock));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

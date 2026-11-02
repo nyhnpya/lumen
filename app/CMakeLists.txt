@@ -34,6 +34,7 @@ qt_add_qml_module(lumen
         qml/RoomBand.qml
         qml/DropTarget.qml
         qml/CopyBar.qml
+        qml/MenuBarPanel.qml
         qml/LightTile.qml
         qml/BulbDrawer.qml
         qml/AuditView.qml
@@ -63,7 +64,7 @@ qt_add_resources(lumen lumen_fonts
 qt_add_resources(lumen lumen_icon
     PREFIX /lumen
     BASE icon
-    FILES icon/lumen.png
+    FILES icon/lumen.png icon/menubar.png icon/menubar@2x.png
 )
 if(APPLE)
     target_sources(lumen PRIVATE icon/lumen.icns)
