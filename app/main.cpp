@@ -1,6 +1,7 @@
 #include "Config.h"
 #include "devices/DeviceListModel.h"
 #include "devices/DeviceManager.h"
+#include "audit/Audit.h"
 #include "devices/LookCopier.h"
 #include "devices/RoomListModel.h"
 #include "lifx/Discovery.h"
@@ -109,6 +110,12 @@ int main(int argc, char *argv[])
     QObject::connect(&manager, &lumen::DeviceManager::deviceAdded, &setupCodes,
                      [&](lumen::Device *d) { setupCodes.adopt(d->serialString()); });
 
+    lumen::Audit audit(&manager);
+    audit.setCloudStatus([&cloud](const QString &serial) { return cloud.status(serial); });
+    audit.setHasSetupCode([&setupCodes](const QString &serial) { return setupCodes.has(serial); });
+    QObject::connect(&cloud, &lumen::LifxCloud::changed, &audit, &lumen::Audit::scheduleUpdate);
+    QObject::connect(&setupCodes, &lumen::SetupCodes::changed, &audit, &lumen::Audit::scheduleUpdate);
+
     // The mockup's typefaces, bundled so every platform looks the same.
     for (QDirIterator it(QStringLiteral(":/lumen/fonts"), { QStringLiteral("*.ttf") }); it.hasNext();) {
         if (QFontDatabase::addApplicationFont(it.next()) < 0)
@@ -133,6 +140,7 @@ int main(int argc, char *argv[])
         backends->setProperty("setup", QVariant::fromValue(&setup));
         backends->setProperty("scenes", QVariant::fromValue(&scenes));
         backends->setProperty("cloud", QVariant::fromValue(&cloud));
+        backends->setProperty("audit", QVariant::fromValue(&audit));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

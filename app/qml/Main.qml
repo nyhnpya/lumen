@@ -55,9 +55,12 @@ ApplicationWindow {
             id: workbench
             narrow: window.narrow
         }
-        PlaceholderView {
-            title: "Audit"
-            detail: "Offline devices, weak signal, naming collisions, LAN/Cloud mismatches, and Apple Home and Alexa visibility. Coming in step 6."
+        AuditView {
+            narrow: window.narrow
+            onOpenInWorkbench: device => {
+                rail.current = 2
+                workbench.show(device)
+            }
         }
         SettingsView {
             narrow: window.narrow

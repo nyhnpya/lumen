@@ -43,7 +43,7 @@ FocusScope {
         selectionColor: Theme.alpha(Theme.accent, 0.4)
         font.family: Theme.fontMono
         font.pixelSize: Theme.sizeSmall
-        validator: IntValidator { bottom: 0; top: field.to }
+        validator: IntValidator { bottom: Math.min(0, field.from); top: field.to }
         focus: true
         onEditingFinished: field.commit(Number(text))
         Keys.onUpPressed: field.commit(field.value + field.step)

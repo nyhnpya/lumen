@@ -14,6 +14,7 @@ qt_add_library(lumen_core STATIC
     devices/LookCopier.h devices/LookCopier.cpp
     devices/Qos.h
     Config.h Config.cpp
+    audit/Audit.h audit/Audit.cpp
     integrations/AttGateway.h integrations/AttGateway.cpp
     scenes/SceneStore.h scenes/SceneStore.cpp
 )

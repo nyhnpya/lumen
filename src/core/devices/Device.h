@@ -58,6 +58,9 @@ class Device : public QObject
     Q_PROPERTY(qint64 uptimeMs READ uptimeMs NOTIFY changed)
     Q_PROPERTY(QDateTime uptimeSampledAt READ uptimeSampledAt NOTIFY changed)
     Q_PROPERTY(bool groupPending READ groupPending NOTIFY changed)
+    // Regular polls since Lumen started: answered, and unanswered even after retries.
+    Q_PROPERTY(int pollsAnswered READ pollsAnswered NOTIFY changed)
+    Q_PROPERTY(int pollsMissed READ pollsMissed NOTIFY changed)
 
 public:
     // roomKey() for a device that reports no group: new, reset, or never put in a room.
@@ -119,6 +122,8 @@ public:
     qint64 uptimeMs() const { return m_uptimeMs; }
     QDateTime uptimeSampledAt() const { return m_uptimeSampledAt; }
     bool groupPending() const { return m_desiredGroup.has_value(); }
+    int pollsAnswered() const { return m_pollsAnswered; }
+    int pollsMissed() const { return m_pollsMissed; }
 
 signals:
     void changed();
@@ -167,6 +172,8 @@ private:
     qint64 m_lastPolled = 0;
     qint64 m_lastWifiPoll = 0;
     int m_missedPolls = 0;
+    int m_pollsAnswered = 0;
+    int m_pollsMissed = 0;
 };
 
 // Sort order for labels and room names: case-insensitive, and "Light 2" before "Light 10".

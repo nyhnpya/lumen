@@ -36,7 +36,7 @@ qt_add_qml_module(lumen
         qml/CopyBar.qml
         qml/LightTile.qml
         qml/BulbDrawer.qml
-        qml/PlaceholderView.qml
+        qml/AuditView.qml
         qml/WorkbenchView.qml
         qml/DeviceTable.qml
         qml/Inspector.qml

@@ -1,4 +1,5 @@
 #include "FakeBulb.h"
+#include "audit/Audit.h"
 #include "LifxCloud.h"
 #include "SetupCodes.h"
 #include "WifiScanner.h"
@@ -598,6 +599,69 @@ private slots:
         QCOMPARE(copier.done(), 1);
         QVERIFY(!rig.bulbs[2]->state().powered);
         QVERIFY(rig.bulbs[3]->state().powered);
+    }
+
+    void auditFindsProblemsWorstFirst()
+    {
+        Rig rig(4);
+        rig.bulbs[0]->state().signalMilliwatts = 4e-9f;     // about -84 dBm: very weak
+        rig.bulbs[1]->state().signalMilliwatts = 3.2e-8f;   // about -75 dBm: weak
+        rig.bulbs[2]->state().label = QStringLiteral("LIFX Bulb 40DA6B");
+        rig.bulbs[2]->state().group = {};
+        rig.bulbs[3]->state().firmwareMinor = 70;           // the others run 3.90
+        rig.discovery.start();
+        QStringList serials;
+        for (const auto &b : rig.bulbs)
+            serials << serialToString(b->serial());
+        QTRY_VERIFY([&] {
+            const QList<Device *> all = rig.manager.devices();
+            return all.size() == 4 && std::all_of(all.begin(), all.end(), [](Device *d) {
+                return !d->label().isEmpty() && !d->roomKey().isEmpty() && d->rssi() != 0 && !d->firmware().isEmpty();
+            });
+        }());
+
+        Audit audit(&rig.manager);
+        audit.setCloudStatus([&](const QString &s) { return s == serials[1] ? QStringLiteral("missing") : QStringLiteral("linked"); });
+        audit.setHasSetupCode([&](const QString &s) { return s == serials[0]; });
+        audit.update();
+
+        auto kinds = [&](int i) {
+            QStringList out;
+            for (const Audit::Finding &f : audit.check(rig.manager.find(serials[i])))
+                out << f.kind;
+            return out;
+        };
+        QCOMPARE(kinds(0), QStringList{ QStringLiteral("veryWeakSignal") });
+        QCOMPARE(kinds(1), (QStringList{ QStringLiteral("weakSignal"), QStringLiteral("cloudMissing"), QStringLiteral("noSetupCode") }));
+        QCOMPARE(kinds(2), (QStringList{ QStringLiteral("defaultName"), QStringLiteral("noRoom"), QStringLiteral("noSetupCode") }));
+        QCOMPARE(kinds(3), (QStringList{ QStringLiteral("firmware"), QStringLiteral("noSetupCode") }));
+        QCOMPARE(audit.critical(), 1);
+        QCOMPARE(audit.warnings(), 2);
+        QCOMPARE(audit.healthy(), 1);   // setup gaps alone don't make a light unhealthy
+        QVERIFY(audit.cloudChecked());
+
+        // Issues: critical first, then warnings, then the rest; each lists its lights.
+        const QVariantList issues = audit.issues();
+        QCOMPARE(issues.first().toMap().value("kind").toString(), QStringLiteral("veryWeakSignal"));
+        QCOMPARE(issues.first().toMap().value("severity").toString(), QStringLiteral("critical"));
+        const QVariantMap codes = issues.last().toMap();
+        QCOMPARE(codes.value("kind").toString(), QStringLiteral("noSetupCode"));
+        QCOMPARE(codes.value("lights").toList().size(), 3);
+        QCOMPARE(codes.value("title").toString(), QStringLiteral("3 lights without a saved setup code"));
+        // Lights: worst first.
+        QCOMPARE(audit.lights().first().toMap().value("serial").toString(), serials[0]);
+        QCOMPARE(audit.lights().last().toMap().value("severity").toString(), QString());
+
+        // A light that stops answering is critical, and nothing else is judged from stale readings.
+        rig.manager.config()->setValue(Config::OfflineAfterMisses, 1);
+        rig.manager.setPollInterval(200);
+        rig.bulbs[1]->setOffline(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.manager.find(serials[1])->online(), 5000);
+        QCOMPARE(kinds(1), (QStringList{ QStringLiteral("offline"), QStringLiteral("noSetupCode") }));
+
+        // Thresholds come from Settings.
+        rig.manager.config()->setValue(Config::AuditVeryWeakSignalDbm, -90);
+        QCOMPARE(kinds(0), QStringList{ QStringLiteral("weakSignal") });
     }
 
     void regroupingMovesDeviceToAnotherRoom()

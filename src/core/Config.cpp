@@ -81,6 +81,19 @@ constexpr std::array<Config::Field, Config::KeyCount> kFields{ {
       "How many times a light pulses when you press Identify." },
     { "identifyPeriodMs", "Workbench", "Identify pulse length", "ms", 100, 5'000, 50, 600,
       "Length of each Identify pulse." },
+
+    { "auditWeakSignalDbm", "Audit", "Weak Wi-Fi below", "dBm", -100, -30, 1, -70,
+      "Lights with a weaker signal than this are flagged as a warning. -50 is excellent, -70 is fair." },
+    { "auditVeryWeakSignalDbm", "Audit", "Very weak Wi-Fi below", "dBm", -100, -30, 1, -80,
+      "Lights with a weaker signal than this are flagged as critical: expect slow and dropped commands." },
+    { "auditMissedPollsPercent", "Audit", "Unreliable above", "%", 1, 100, 1, 5,
+      "Lights that leave more than this share of Lumen's regular polls unanswered, even after retries, are "
+      "flagged as unreliable." },
+    { "auditMinPolls", "Audit", "Judge reliability after", "polls", 5, 1'000, 5, 20,
+      "How many polls a light needs before its missed share counts, so one early miss isn't a finding." },
+    { "auditRestartedMinutes", "Audit", "Restarted recently within", "min", 0, 10'080, 5, 60,
+      "Lights that started up less than this long ago are flagged: a restart means it lost power (a switch, a "
+      "power blip) or crashed. 0 turns the check off." },
 } };
 
 } // namespace

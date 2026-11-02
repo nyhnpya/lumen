@@ -16,6 +16,7 @@ QtObject {
     property var setup       // SetupSession: working with a light through its setup network
     property var scenes      // SceneStore: captured scenes, applied over the LAN
     property var cloud       // LifxCloud: the LIFX account's lights and scenes
+    property var audit       // Audit: fleet health findings
 
     // How a device is connected, from the gateway; "" when unknown.
     function network(d) { return gateway ? (gateway.revision, gateway.describe(d.address, d.serial)) : "" }

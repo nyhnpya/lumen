@@ -54,6 +54,12 @@ public:
         PacketLogLimit,
         IdentifyCycles,
         IdentifyPeriodMs,
+        // Audit
+        AuditWeakSignalDbm,
+        AuditVeryWeakSignalDbm,
+        AuditMissedPollsPercent,
+        AuditMinPolls,
+        AuditRestartedMinutes,
         KeyCount
     };
     Q_ENUM(Key)

@@ -208,7 +208,8 @@ void DeviceManager::queryAll(Device *d)
 void DeviceManager::queryLight(Device *d)
 {
     d->m_lastPolled = m_clock.elapsed();
-    query(d, MessageType::LightGet, {}, [this, d] { markMissed(d); });
+    query(d, MessageType::LightGet, [d](const Packet &) { ++d->m_pollsAnswered; },
+          [this, d] { ++d->m_pollsMissed; markMissed(d); });
 }
 
 void DeviceManager::pollTick()
