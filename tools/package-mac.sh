@@ -1,0 +1,104 @@
+#!/bin/zsh
+# Builds Lumen for release and wraps it in a signed, notarized installer package.
+#
+#   tools/package-mac.sh [notary-profile]
+#
+# Needs the "Developer ID Application" and "Developer ID Installer" certificates in the keychain.
+# With a notarytool keychain profile (xcrun notarytool store-credentials <name>), the package is
+# also notarized and stapled; without one it's signed only, and Gatekeeper will warn on other Macs.
+set -euo pipefail
+
+ROOT=${0:A:h:h}
+QT=${QT:-$HOME/Qt/6.7.2/macos}
+BUILD=$ROOT/build-release
+OUT=$ROOT/dist
+PROFILE=${1:-${LUMEN_NOTARY_PROFILE:-}}
+MIN_MACOS=13.0
+
+identity() { security find-identity -v -p basic | sed -n "s/.*\"\(Developer ID $1: .*\)\"/\1/p" | head -1; }
+APP_ID=$(identity Application)
+PKG_ID=$(identity Installer)
+[[ -n $APP_ID && -n $PKG_ID ]] || { echo "Developer ID Application and Installer certificates are needed." >&2; exit 1; }
+
+VERSION=$(sed -n 's/^project(Lumen VERSION \([0-9.]*\).*/\1/p' $ROOT/CMakeLists.txt)
+echo "Lumen $VERSION, signed as $APP_ID"
+
+# Release build.
+export PATH=$HOME/Qt/Tools/Ninja:$PATH
+cmake -S $ROOT -B $BUILD -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$QT \
+      -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_MACOS >/dev/null
+cmake --build $BUILD --target Lumen
+
+# Copy the app, bundle Qt into it, and sign everything inside with the hardened runtime.
+STAGE=$BUILD/stage
+rm -rf $STAGE && mkdir -p $STAGE
+cp -R $BUILD/app/Lumen.app $STAGE/
+APP=$STAGE/Lumen.app
+$QT/bin/macdeployqt $APP -qmldir=$ROOT/app/qml
+
+# macdeployqt copies whole import trees. Lumen uses the Basic style and none of 3D, PDF, the
+# virtual keyboard, particles or timelines, so drop those, debug symbols, and then every Qt
+# framework nothing left links to.
+Q=$APP/Contents/Resources/qml/QtQuick
+rm -rf $Q/{Particles,Pdf,Scene2D,Scene3D,VirtualKeyboard,Timeline,LocalStorage,Dialogs,tooling,NativeStyle} \
+       $Q/Controls/{Fusion,Imagine,Material,Universal,iOS,macOS,Windows} \
+       $APP/Contents/PlugIns/{geometryloaders,sceneparsers,renderers,sqldrivers,platforminputcontexts}
+find $APP -name '*.dSYM' -prune -exec rm -rf {} +
+python3 - $APP <<'EOF'
+import pathlib, re, shutil, subprocess, sys
+app = pathlib.Path(sys.argv[1])
+frameworks = app / 'Contents/Frameworks'
+# QML plugins live in PlugIns/quick, linked from their import folders: drop the ones left unlinked.
+linked = {p.resolve() for p in (app / 'Contents/Resources/qml').rglob('*.dylib')}
+for p in (app / 'Contents/PlugIns/quick').glob('*.dylib'):
+    if p.resolve() not in linked:
+        p.unlink()
+def links(binary):
+    out = subprocess.run(['otool', '-L', str(binary)], capture_output=True, text=True).stdout
+    return set(re.findall(r'@rpath/(\w+)\.framework', out))
+roots = [app / 'Contents/MacOS/Lumen'] + [p for p in app.rglob('*.dylib') if frameworks not in p.parents]
+needed, todo = set(), set().union(*(links(b) for b in roots))
+while todo:
+    name = todo.pop()
+    if name not in needed:
+        needed.add(name)
+        todo |= links(frameworks / f'{name}.framework/{name}')
+for fw in frameworks.glob('*.framework'):
+    if fw.stem not in needed:
+        shutil.rmtree(fw)
+EOF
+
+# Sign from the inside out with the hardened runtime, then the app with its entitlements.
+SIGN=(codesign --force --options runtime --timestamp --sign "$APP_ID")
+find $APP/Contents -name '*.dylib' -type f -print0 | xargs -0 -n 20 $SIGN
+for fw in $APP/Contents/Frameworks/*.framework; do $SIGN $fw; done
+$SIGN --entitlements $ROOT/app/Lumen.entitlements $APP
+codesign --verify --deep --strict $APP
+
+# An installer that puts Lumen in /Applications, always there (not wherever a copy happens to be).
+mkdir -p $OUT
+COMPONENTS=$BUILD/components.plist
+pkgbuild --analyze --root $STAGE $COMPONENTS >/dev/null
+python3 - $COMPONENTS <<'EOF'
+import plistlib, sys
+with open(sys.argv[1], 'rb') as f:
+    components = plistlib.load(f)
+for c in components:
+    c['BundleIsRelocatable'] = False
+with open(sys.argv[1], 'wb') as f:
+    plistlib.dump(components, f)
+EOF
+PKG=$OUT/Lumen-$VERSION.pkg
+pkgbuild --root $STAGE --component-plist $COMPONENTS --identifier com.federateddesigns.lumen.pkg \
+         --version $VERSION --install-location /Applications $BUILD/Lumen-component.pkg
+productbuild --package $BUILD/Lumen-component.pkg --sign "$PKG_ID" --timestamp $PKG
+rm $BUILD/Lumen-component.pkg
+
+if [[ -n $PROFILE ]]; then
+    xcrun notarytool submit $PKG --keychain-profile "$PROFILE" --wait
+    xcrun stapler staple $PKG
+    spctl --assess --type install -vv $PKG
+else
+    echo "Not notarized: pass a notarytool keychain profile to notarize."
+fi
+echo "Package: $PKG"

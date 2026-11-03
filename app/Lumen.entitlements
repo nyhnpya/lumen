@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Hardened runtime exceptions for the Developer ID build (tools/package-mac.sh). -->
+<plist version="1.0">
+<dict>
+    <!-- The QML engine compiles JavaScript to machine code. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- Wi-Fi network names count as location: needed to find lights' setup networks. -->
+    <key>com.apple.security.personal-information.location</key>
+    <true/>
+</dict>
+</plist>
