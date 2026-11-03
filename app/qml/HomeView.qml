@@ -81,9 +81,15 @@ Flickable {
                 Stat { value: App.rooms.onCount; label: "of " + App.rooms.deviceCount + " lights on" }
                 Stat { value: App.rooms.litRoomCount; label: App.rooms.litRoomCount === 1 ? "room lit" : "rooms lit" }
                 Stat {
-                    value: App.rooms.offlineCount
+                    value: App.rooms.notRespondingCount
                     label: "not responding"
-                    valueColor: App.rooms.offlineCount ? Theme.crit : Theme.ok
+                    valueColor: App.rooms.notRespondingCount ? Theme.crit : Theme.ok
+                }
+                Stat {
+                    visible: App.rooms.rememberedCount > 0
+                    value: App.rooms.rememberedCount
+                    label: "without power"
+                    valueColor: Theme.muted
                 }
             }
         }

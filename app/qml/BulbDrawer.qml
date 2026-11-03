@@ -183,13 +183,44 @@ Drawer {
             }
 
             Text {
-                visible: !drawer.group && !!drawer.d && (!!drawer.d.lastFailure || !drawer.d.online)
+                visible: !drawer.group && !!drawer.d && !drawer.d.remembered && (!!drawer.d.lastFailure || !drawer.d.online)
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 text: drawer.d ? App.describe(drawer.d) : ""
                 color: Theme.crit
                 font.family: Theme.fontBody
                 font.pixelSize: Theme.sizeSmall
+            }
+
+            // Remembered from an earlier run and not heard from since: explain, and offer to forget it.
+            ColumnLayout {
+                visible: !drawer.group && !!drawer.d && drawer.d.remembered
+                Layout.fillWidth: true
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: "Lumen remembers this light, but it hasn't answered since Lumen started"
+                          + (drawer.d && drawer.d.lastSeen.getTime() ? " (last seen " + App.seen(drawer.d.lastSeen) + ")" : "")
+                          + ". It's most likely switched off at the wall, and will show up again when it has power. "
+                          + "Below is how it looked then."
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                    lineHeight: 1.2
+                }
+                LumenButton {
+                    kind: "ghost"
+                    text: "Forget this light"
+                    onClicked: {
+                        const serial = drawer.d.serial
+                        drawer.close()
+                        App.manager.forget(serial)
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: "For a light you've removed or replaced. If it answers again, Lumen adds it back."
+                }
             }
 
             ColorWheel {

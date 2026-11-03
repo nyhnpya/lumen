@@ -46,7 +46,8 @@ Flickable {
                     width: parent.width
                     elide: Text.ElideRight
                     text: ("LAN · " + App.devices.count + (App.devices.count === 1 ? " device" : " devices") + " answered GetService"
-                           + (App.rooms.offlineCount ? " · " + App.rooms.offlineCount + " not responding" : "")).toUpperCase()
+                           + (App.rooms.notRespondingCount ? " · " + App.rooms.notRespondingCount + " not responding" : "")
+                           + (App.rooms.rememberedCount ? " · " + App.rooms.rememberedCount + " without power" : "")).toUpperCase()
                     color: Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeEyebrow

@@ -5,6 +5,7 @@
 #include "WifiScanner.h"
 #include "devices/DeviceListModel.h"
 #include "devices/DeviceManager.h"
+#include "devices/KnownDevices.h"
 #include "devices/LookCopier.h"
 #include "devices/RoomListModel.h"
 #include "lifx/Color.h"
@@ -599,6 +600,83 @@ private slots:
         QCOMPARE(copier.done(), 1);
         QVERIFY(!rig.bulbs[2]->state().powered);
         QVERIFY(rig.bulbs[3]->state().powered);
+    }
+
+    void remembersLightsWithoutPower()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath(QStringLiteral("devices.json"));
+        Rig rig(2);
+        {
+            KnownDevices known(&rig.manager, file);
+            rig.discovery.start();
+            QTRY_COMPARE(rig.manager.count(), 2);
+            QTRY_VERIFY([&] {
+                const QList<Device *> all = rig.manager.devices();
+                return std::all_of(all.begin(), all.end(), [](Device *d) {
+                    return d->product().known && !d->label().isEmpty() && !d->roomKey().isEmpty() && !d->firmware().isEmpty();
+                });
+            }());
+            const QString serial = serialToString(rig.bulbs[1]->serial());
+            rig.manager.setColor(serial, 120, 1, 0.5, 3500);
+            QTRY_VERIFY(!rig.manager.find(serial)->colorPending());
+            QCOMPARE(rig.manager.find(serial)->hsbk().hue, quint16(21845));
+        }   // saved on the way out
+
+        // The next run, with bulb 2 switched off at the wall: both show, as they were, in their rooms.
+        rig.bulbs[1]->setOffline(true);
+        LanClient client;
+        QVERIFY(client.bind());
+        Discovery discovery(&client);
+        discovery.setBroadcastEnabled(false);
+        DeviceManager manager(&client, &discovery);
+        manager.setPollInterval(200);
+        RoomListModel rooms(&manager);
+        KnownDevices known(&manager, file);
+        Audit audit(&manager);
+        QCOMPARE(manager.count(), 2);
+        QCOMPARE(known.count(), 2);
+        QCOMPARE(rooms.count(), 2);
+        QCOMPARE(rooms.rememberedCount(), 2);
+        Device *one = manager.find(serialToString(rig.bulbs[0]->serial()));
+        Device *two = manager.find(serialToString(rig.bulbs[1]->serial()));
+        QVERIFY(one && two);
+        QVERIFY(!two->online() && two->remembered());
+        QCOMPARE(two->label(), QStringLiteral("Bulb 2"));
+        QCOMPARE(two->group(), QStringLiteral("Office"));
+        QVERIFY(two->supportsColor());
+        QCOMPARE(two->firmware(), QStringLiteral("3.90"));
+        QCOMPARE(two->hsbk().hue, quint16(21845));
+        QVERIFY(two->lastSeen().isValid());
+
+        // Bulb 1 has power: polled at its last address, it answers and is no longer just remembered.
+        QTRY_VERIFY(one->online() && !one->remembered());
+        QCOMPARE(rooms.rememberedCount(), 1);
+        QCOMPARE(rooms.notRespondingCount(), 0);
+
+        // Bulb 2 is a tidy-up, not a fault, and its unanswered polls don't count against it.
+        audit.update();
+        const QList<Audit::Finding> findings = audit.check(two);
+        QCOMPARE(findings.size(), 1);
+        QCOMPARE(findings.first().kind, QStringLiteral("notSeen"));
+        QCOMPARE(audit.critical(), 0);
+        QCOMPARE(audit.remembered(), 1);
+        QTest::qWait(1000);
+        QCOMPARE(two->pollsMissed(), 0);
+
+        // Power back: it answers, and is a light like any other.
+        rig.bulbs[1]->setOffline(false);
+        QTRY_VERIFY(two->online() && !two->remembered());
+
+        // Forgetting a light drops it from the file too.
+        manager.forget(one->serialString());
+        QCOMPARE(known.count(), 1);
+        LanClient client3;
+        Discovery discovery3(&client3);
+        DeviceManager manager3(&client3, &discovery3);
+        KnownDevices known3(&manager3, file);
+        QCOMPARE(manager3.count(), 1);
+        QVERIFY(manager3.find(serialToString(rig.bulbs[1]->serial())));
     }
 
     void auditFindsProblemsWorstFirst()

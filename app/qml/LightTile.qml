@@ -100,7 +100,7 @@ Item {
             width: parent.width
             elide: Text.ElideRight
             text: App.describe(tile.device)
-            color: tile.device.lastFailure || !tile.device.online ? Theme.crit : Theme.muted
+            color: !tile.device.remembered && (tile.device.lastFailure || !tile.device.online) ? Theme.crit : Theme.muted
             font.family: Theme.fontBody
             font.pixelSize: Theme.sizeMeta
             font.features: { "tnum": 1 }

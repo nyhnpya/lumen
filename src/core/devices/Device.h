@@ -22,6 +22,9 @@ class Device : public QObject
     Q_PROPERTY(QString address READ address NOTIFY changed)
     Q_PROPERTY(QString label READ label NOTIFY changed)
     Q_PROPERTY(bool online READ online NOTIFY changed)
+    // Known from an earlier run and not heard from since Lumen started: most likely switched off at
+    // the wall. Shown with what it last reported. Cleared for good once it answers.
+    Q_PROPERTY(bool remembered READ remembered NOTIFY changed)
     Q_PROPERTY(bool powered READ powered NOTIFY changed)         // as last reported by the device
     Q_PROPERTY(bool powerPending READ powerPending NOTIFY changed)
     Q_PROPERTY(bool targetPowered READ targetPowered NOTIFY changed) // requested while pending, else reported
@@ -79,6 +82,7 @@ public:
 
     QString label() const { return m_label; }
     bool online() const { return m_online; }
+    bool remembered() const { return m_remembered; }
     bool powered() const { return m_powered; }
     bool powerPending() const { return m_desiredPower.has_value(); }
     bool targetPowered() const { return m_desiredPower.value_or(m_powered); }
@@ -135,6 +139,7 @@ private:
     lifx::Endpoint m_endpoint;
     QString m_label;
     bool m_online = true;
+    bool m_remembered = false;
     bool m_powered = false;
     lifx::Hsbk m_color;
     lifx::Product m_product;

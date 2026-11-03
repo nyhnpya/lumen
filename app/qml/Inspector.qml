@@ -53,8 +53,8 @@ Panel {
                 }
             }
             Pill {
-                text: inspector.d.online ? "Responding" : "No reply"
-                tone: inspector.d.online ? Theme.ok : Theme.crit
+                text: inspector.d.online ? "Responding" : inspector.d.remembered ? "Not seen since start" : "No reply"
+                tone: inspector.d.online ? Theme.ok : inspector.d.remembered ? Theme.muted : Theme.crit
             }
         }
 

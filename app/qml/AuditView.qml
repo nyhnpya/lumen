@@ -65,6 +65,7 @@ Flickable {
                 Stat { value: view.audit.healthy; label: "healthy"; valueColor: Theme.ok }
                 Stat { value: view.audit.warnings; label: view.audit.warnings === 1 ? "warning" : "warnings"; valueColor: view.audit.warnings ? Theme.warn : Theme.text }
                 Stat { value: view.audit.critical; label: "critical"; valueColor: view.audit.critical ? Theme.crit : Theme.text }
+                Stat { visible: view.audit.remembered > 0; value: view.audit.remembered; label: "not seen"; valueColor: Theme.muted }
             }
         }
 
@@ -138,14 +139,28 @@ Flickable {
                             spacing: 6
                             Repeater {
                                 model: chipBox.shown
-                                delegate: Chip {
+                                delegate: Row {
+                                    id: light
                                     required property var modelData
-                                    text: modelData.label + (modelData.detail ? " · " + modelData.detail : "")
-                                          + (modelData.room ? "  —  " + modelData.room : "")
-                                    onClicked: view.openInWorkbench(modelData.device)
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 600
-                                    ToolTip.text: "Open in Workbench"
+                                    spacing: 2
+                                    Chip {
+                                        text: light.modelData.label + (light.modelData.detail ? " · " + light.modelData.detail : "")
+                                              + (light.modelData.room ? "  —  " + light.modelData.room : "")
+                                        onClicked: view.openInWorkbench(light.modelData.device)
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 600
+                                        ToolTip.text: "Open in Workbench"
+                                    }
+                                    // Lights not seen since Lumen started can be forgotten from here.
+                                    Chip {
+                                        visible: issue.modelData.kind === "notSeen"
+                                        text: "Forget"
+                                        onClicked: App.manager.forget(light.modelData.serial)
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 600
+                                        ToolTip.text: "For a light you've removed or replaced. If it answers again, Lumen adds it back."
+                                        Accessible.name: "Forget " + light.modelData.label
+                                    }
                                 }
                             }
                             Chip {

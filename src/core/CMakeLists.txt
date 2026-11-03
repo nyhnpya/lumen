@@ -12,6 +12,7 @@ qt_add_library(lumen_core STATIC
     devices/DeviceListModel.h devices/DeviceListModel.cpp
     devices/RoomListModel.h devices/RoomListModel.cpp
     devices/LookCopier.h devices/LookCopier.cpp
+    devices/KnownDevices.h devices/KnownDevices.cpp
     devices/Qos.h
     Config.h Config.cpp
     audit/Audit.h audit/Audit.cpp

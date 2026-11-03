@@ -68,8 +68,8 @@ Window {
                 Text {
                     text: App.rooms.deviceCount === 0 ? "Looking for lights…"
                         : App.rooms.onCount + " of " + App.rooms.deviceCount + " on"
-                          + (App.rooms.offlineCount ? " · " + App.rooms.offlineCount + " not responding" : "")
-                    color: App.rooms.offlineCount ? Theme.crit : Theme.muted
+                          + (App.rooms.notRespondingCount ? " · " + App.rooms.notRespondingCount + " not responding" : "")
+                    color: App.rooms.notRespondingCount ? Theme.crit : Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeMeta
                     font.features: { "tnum": 1 }
@@ -172,7 +172,7 @@ Window {
                             width: parent.width
                             elide: Text.ElideRight
                             text: App.describeRoom(row.room)
-                            color: row.room.offlineCount ? Theme.crit : Theme.muted
+                            color: row.room.notRespondingCount ? Theme.crit : Theme.muted
                             font.family: Theme.fontBody
                             font.pixelSize: 11
                             font.features: { "tnum": 1 }
@@ -243,7 +243,7 @@ Window {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     text: (light.d.label || light.d.serial) + "  ·  " + App.describe(light.d)
-                    color: light.d.lastFailure || !light.d.online ? Theme.crit : light.lit ? Theme.text : Theme.muted
+                    color: light.d.remembered ? Theme.muted : light.d.lastFailure || !light.d.online ? Theme.crit : light.lit ? Theme.text : Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: 12
                     font.features: { "tnum": 1 }

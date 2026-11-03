@@ -19,6 +19,10 @@ class Room : public QObject
     Q_PROPERTY(int count READ count NOTIFY changed)
     Q_PROPERTY(int onCount READ onCount NOTIFY changed)            // online and reported on
     Q_PROPERTY(int offlineCount READ offlineCount NOTIFY changed)
+    // Of those, remembered from an earlier run (most likely without power), and the rest: lights
+    // that stopped answering while Lumen was running.
+    Q_PROPERTY(int rememberedCount READ rememberedCount NOTIFY changed)
+    Q_PROPERTY(int notRespondingCount READ notRespondingCount NOTIFY changed)
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY changed)  // devices with a power request in flight
     Q_PROPERTY(bool anyTargetOn READ anyTargetOn NOTIFY changed)   // what "Toggle all" acts on
     Q_PROPERTY(double brightness READ brightness NOTIFY changed)   // mean target brightness of lit devices
@@ -35,6 +39,8 @@ public:
     int count() const { return m_devices.size(); }
     int onCount() const;
     int offlineCount() const;
+    int rememberedCount() const;
+    int notRespondingCount() const { return offlineCount() - rememberedCount(); }
     int pendingCount() const;
     bool anyTargetOn() const;
     double brightness() const;
@@ -62,6 +68,8 @@ class RoomListModel : public QAbstractListModel
     Q_PROPERTY(int deviceCount READ deviceCount NOTIFY totalsChanged)
     Q_PROPERTY(int onCount READ onCount NOTIFY totalsChanged)
     Q_PROPERTY(int offlineCount READ offlineCount NOTIFY totalsChanged)
+    Q_PROPERTY(int rememberedCount READ rememberedCount NOTIFY totalsChanged)
+    Q_PROPERTY(int notRespondingCount READ notRespondingCount NOTIFY totalsChanged)
     Q_PROPERTY(int litRoomCount READ litRoomCount NOTIFY totalsChanged)
     Q_PROPERTY(QStringList litColors READ litColors NOTIFY totalsChanged)   // whole home, brightest first
 
@@ -80,6 +88,8 @@ public:
     int deviceCount() const;
     int onCount() const;
     int offlineCount() const;
+    int rememberedCount() const;
+    int notRespondingCount() const { return offlineCount() - rememberedCount(); }
     int litRoomCount() const;
     QStringList litColors() const;
     // Named rooms as { groupId, name }, for pickers.

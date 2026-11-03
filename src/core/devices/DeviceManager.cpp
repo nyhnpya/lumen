@@ -1,11 +1,13 @@
 #include "DeviceManager.h"
 
+#include <QJsonArray>
 #include <QStringList>
 #include <QUuid>
 #include <QVariantMap>
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace lumen {
 
@@ -208,8 +210,13 @@ void DeviceManager::queryAll(Device *d)
 void DeviceManager::queryLight(Device *d)
 {
     d->m_lastPolled = m_clock.elapsed();
+    // A remembered light that hasn't answered yet is probably without power, not unreliable.
     query(d, MessageType::LightGet, [d](const Packet &) { ++d->m_pollsAnswered; },
-          [this, d] { ++d->m_pollsMissed; markMissed(d); });
+          [this, d] {
+              if (!d->m_remembered)
+                  ++d->m_pollsMissed;
+              markMissed(d);
+          });
 }
 
 void DeviceManager::pollTick()
@@ -255,6 +262,9 @@ void DeviceManager::markResponsive(Device *d)
     d->m_lastSeen = QDateTime::currentDateTime();
     if (!d->m_online) {
         d->m_online = true;
+        // Back from an earlier run: its name, room and firmware may have changed meanwhile.
+        if (std::exchange(d->m_remembered, false))
+            queryAll(d);
         emit d->changed();
     }
 }
@@ -412,6 +422,72 @@ void DeviceManager::forget(const QString &serial)
     emit deviceRemoved(d);
     emit countChanged();
     d->deleteLater();
+}
+
+QJsonObject DeviceManager::record(const Device *d)
+{
+    const auto membership = [](const Membership &m) {
+        return QJsonObject{ { QStringLiteral("id"), QString::fromLatin1(m.id.toHex()) }, { QStringLiteral("label"), m.label },
+                            { QStringLiteral("updatedAt"), QString::number(m.updatedAt) } };
+    };
+    QJsonObject o{ { QStringLiteral("serial"), d->serialString() },
+                   { QStringLiteral("address"), d->address() },
+                   { QStringLiteral("port"), d->port() },
+                   { QStringLiteral("label"), d->m_label },
+                   { QStringLiteral("location"), membership(d->m_location) },
+                   { QStringLiteral("vendor"), qint64(d->m_product.vendor) },
+                   { QStringLiteral("product"), qint64(d->m_product.pid) },
+                   { QStringLiteral("firmware"), d->m_firmware },
+                   { QStringLiteral("firmwareVersion"), qint64(d->m_firmwareVersion) },
+                   { QStringLiteral("on"), d->m_powered },
+                   { QStringLiteral("hsbk"), QJsonArray{ d->m_color.hue, d->m_color.saturation, d->m_color.brightness, d->m_color.kelvin } },
+                   // To the minute: saved records then change only when something worth saving does.
+                   { QStringLiteral("lastSeen"), d->m_lastSeen.isValid()
+                         ? QDateTime::fromSecsSinceEpoch(d->m_lastSeen.toSecsSinceEpoch() / 60 * 60).toString(Qt::ISODate)
+                         : QString() } };
+    if (d->m_groupKnown)
+        o.insert(QStringLiteral("group"), membership(d->m_group));
+    return o;
+}
+
+void DeviceManager::restore(const QJsonObject &o)
+{
+    const auto serial = serialFromString(o.value(QStringLiteral("serial")).toString());
+    const QHostAddress address(o.value(QStringLiteral("address")).toString());
+    if (!serial || address.isNull() || m_devices.contains(serialToString(*serial)))
+        return;
+    const auto membership = [](const QJsonValue &v) {
+        const QJsonObject m = v.toObject();
+        return Membership{ QByteArray::fromHex(m.value(QStringLiteral("id")).toString().toLatin1()),
+                           m.value(QStringLiteral("label")).toString(),
+                           m.value(QStringLiteral("updatedAt")).toString().toULongLong() };
+    };
+
+    auto *d = new Device(*serial, Endpoint{ address, quint16(o.value(QStringLiteral("port")).toInt(kDefaultPort)) }, this);
+    d->m_online = false;
+    d->m_remembered = true;
+    d->m_missedPolls = m_config->value(Config::OfflineAfterMisses);
+    d->m_label = o.value(QStringLiteral("label")).toString();
+    if (o.contains(QStringLiteral("group"))) {
+        d->m_group = membership(o.value(QStringLiteral("group")));
+        d->m_groupKnown = true;
+    }
+    d->m_location = membership(o.value(QStringLiteral("location")));
+    if (const auto pid = quint32(o.value(QStringLiteral("product")).toInteger()))
+        d->m_product = lookupProduct(quint32(o.value(QStringLiteral("vendor")).toInteger()), pid);
+    d->m_firmware = o.value(QStringLiteral("firmware")).toString();
+    d->m_firmwareVersion = quint32(o.value(QStringLiteral("firmwareVersion")).toInteger());
+    d->m_powered = o.value(QStringLiteral("on")).toBool();
+    const QJsonArray hsbk = o.value(QStringLiteral("hsbk")).toArray();
+    d->m_color = Hsbk{ quint16(hsbk.at(0).toInt()), quint16(hsbk.at(1).toInt()), quint16(hsbk.at(2).toInt()),
+                       quint16(hsbk.at(3).toInt(3500)) };
+    d->m_lastSeen = QDateTime::fromString(o.value(QStringLiteral("lastSeen")).toString(), Qt::ISODate);
+
+    m_devices.insert(d->serialString(), d);
+    m_ordered.append(d);
+    emit deviceAdded(d);
+    emit countChanged();
+    compareFirmware(d->m_product.pid);
 }
 
 void DeviceManager::setPowerFor(const QStringList &serials, bool on)

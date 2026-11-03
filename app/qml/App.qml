@@ -24,6 +24,8 @@ QtObject {
 
     // One-line state for a device, as shown under its name.
     function describe(d) {
+        if (d.remembered)
+            return "Off at the wall?" + (d.lastSeen.getTime() ? " · seen " + seen(d.lastSeen) : "")
         if (d.lastFailure)
             return d.lastFailure
         if (!d.online)
@@ -35,14 +37,21 @@ QtObject {
         return Math.round(d.brightness * 100) + "% · " + (d.saturation > 0.05 ? Math.round(d.hue) + "°" : d.kelvin + "K")
     }
 
+    // When a light was last heard from: the time today, else the date.
+    function seen(when) {
+        return when.toDateString() === new Date().toDateString() ? Qt.formatTime(when, "h:mm ap")
+                                                                 : Qt.formatDate(when, "MMM d")
+    }
+
     // One-line state for a room, as shown under its name.
     function describeRoom(r) {
         if (r.count > 0 && r.offlineCount === r.count)
-            return "Not responding"
+            return r.notRespondingCount ? "Not responding" : "Off at the wall?"
         if (r.pendingCount)
             return r.anyTargetOn ? "Turning on…" : "Turning off…"
         const lights = r.count === 1 ? "1 light" : r.count + " lights"
-        const missing = r.offlineCount ? " · " + r.offlineCount + " not responding" : ""
+        const missing = (r.notRespondingCount ? " · " + r.notRespondingCount + " not responding" : "")
+                      + (r.rememberedCount ? " · " + r.rememberedCount + " without power" : "")
         if (r.onCount === 0)
             return "Off · " + lights + missing
         const on = r.onCount === r.count - r.offlineCount ? (r.offlineCount ? r.onCount + " on" : "All on")

@@ -7,6 +7,7 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 #include <QTimer>
 
@@ -81,6 +82,13 @@ public:
     // Drops a device record, e.g. one left over from a light's setup network. It comes back,
     // freshly read, if the device is found again.
     Q_INVOKABLE void forget(const QString &serial);
+
+    // A device as KnownDevices saves it: what it last reported, and where.
+    static QJsonObject record(const Device *device);
+    // Adds a device from a saved record, remembered and not responding until it answers. It is
+    // polled like any other, at its last address; discovery finds it if that has changed. Ignored
+    // if the device is already known.
+    void restore(const QJsonObject &record);
 
     // Workbench actions.
     // Moves the device to an existing group (room), Reliable. `groupId` is the 32-hex-digit id.

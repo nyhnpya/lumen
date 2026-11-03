@@ -47,6 +47,11 @@ int Room::offlineCount() const
     return std::count_if(m_devices.begin(), m_devices.end(), [](Device *d) { return !d->online(); });
 }
 
+int Room::rememberedCount() const
+{
+    return std::count_if(m_devices.begin(), m_devices.end(), [](Device *d) { return d->remembered(); });
+}
+
 int Room::pendingCount() const
 {
     return std::count_if(m_devices.begin(), m_devices.end(), [](Device *d) { return d->powerPending(); });
@@ -139,6 +144,11 @@ int RoomListModel::onCount() const
 int RoomListModel::offlineCount() const
 {
     return std::count_if(m_devices.begin(), m_devices.end(), [](Device *d) { return !d->online(); });
+}
+
+int RoomListModel::rememberedCount() const
+{
+    return std::count_if(m_devices.begin(), m_devices.end(), [](Device *d) { return d->remembered(); });
 }
 
 int RoomListModel::litRoomCount() const

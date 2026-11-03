@@ -2,6 +2,7 @@
 #include "devices/DeviceListModel.h"
 #include "devices/DeviceManager.h"
 #include "audit/Audit.h"
+#include "devices/KnownDevices.h"
 #include "devices/LookCopier.h"
 #include "devices/RoomListModel.h"
 #include "lifx/Discovery.h"
@@ -78,6 +79,9 @@ int main(int argc, char *argv[])
 
     lumen::Config config(true);   // saved settings, editable on the Settings screen
     lumen::DeviceManager manager(&client, &discovery, &config);
+    // Lights found in earlier runs, so ones switched off at the wall still show in their rooms.
+    lumen::KnownDevices known(&manager, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                            + QStringLiteral("/devices.json"));
     lumen::DeviceListModel devices(&manager);
     lumen::RoomListModel rooms(&manager);
     lumen::LookCopier copier(&manager);

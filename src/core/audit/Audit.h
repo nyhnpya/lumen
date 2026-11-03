@@ -11,9 +11,9 @@ namespace lumen {
 class Device;
 class DeviceManager;
 
-// Fleet health: checks every light for problems (not responding, weak Wi-Fi, unanswered polls, a
-// recent restart, old firmware, setup gaps, LIFX Cloud trouble) and groups what it finds by kind,
-// worst first. Recomputed shortly after anything changes. Thresholds come from Config.
+// Fleet health: checks every light for problems (not responding, not seen since Lumen started,
+// weak Wi-Fi, unanswered polls, a recent restart, old firmware, setup gaps, LIFX Cloud trouble) and
+// groups what it finds by kind, worst first. Recomputed shortly after anything changes. Thresholds come from Config.
 class Audit : public QObject
 {
     Q_OBJECT
@@ -26,6 +26,7 @@ class Audit : public QObject
     Q_PROPERTY(int healthy READ healthy NOTIFY changed)     // no warning or critical finding
     Q_PROPERTY(int warnings READ warnings NOTIFY changed)   // lights whose worst finding is a warning
     Q_PROPERTY(int critical READ critical NOTIFY changed)
+    Q_PROPERTY(int remembered READ remembered NOTIFY changed)   // not seen since Lumen started; not counted above
     Q_PROPERTY(bool cloudChecked READ cloudChecked NOTIFY changed)   // signed in and synced
 
 public:
@@ -52,6 +53,7 @@ public:
     int healthy() const { return m_healthy; }
     int warnings() const { return m_warnings; }
     int critical() const { return m_critical; }
+    int remembered() const { return m_remembered; }
     bool cloudChecked() const { return m_cloudChecked; }
 
 public slots:
@@ -71,7 +73,7 @@ private:
     QTimer m_tick;   // time-based checks (a recent restart) change with nothing else changing
 
     QVariantList m_issues, m_lights;
-    int m_healthy = 0, m_warnings = 0, m_critical = 0;
+    int m_healthy = 0, m_warnings = 0, m_critical = 0, m_remembered = 0;
     bool m_cloudChecked = false;
 };
 

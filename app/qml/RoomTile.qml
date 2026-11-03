@@ -136,7 +136,7 @@ Item {
             width: parent.width
             elide: Text.ElideRight
             text: App.describeRoom(tile.room)
-            color: tile.room.offlineCount ? Theme.crit : Theme.muted
+            color: tile.room.notRespondingCount ? Theme.crit : Theme.muted
             font.family: Theme.fontBody
             font.pixelSize: Theme.sizeMeta
             font.features: { "tnum": 1 }

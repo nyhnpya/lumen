@@ -5,6 +5,7 @@
 #include "devices/DeviceManager.h"
 
 #include <QDateTime>
+#include <QLocale>
 #include <QRegularExpression>
 
 namespace lumen {
@@ -43,6 +44,9 @@ constexpr Kind kKinds[] = {
     { "firmware", "Older firmware", "%1 lights with older firmware",
       "Another light of the same model runs newer firmware. Update it in the LIFX app (the light's settings). "
       "Lumen doesn't update firmware." },
+    { "notSeen", "Not seen since Lumen started", "%1 lights not seen since Lumen started",
+      "Lumen remembers every light it has found. These haven't answered yet, usually because they're switched "
+      "off at the wall; they'll come back when the power does. Forget any you've removed or replaced." },
     { "noRoom", "Not in a room", "%1 lights not in a room",
       "Open the light and use “Open in Workbench” to put it in a room." },
     { "defaultName", "Still has its default name", "%1 lights with default names",
@@ -149,6 +153,14 @@ QList<Audit::Finding> Audit::check(const Device *d) const
     QList<Finding> out;
     const QString serial = d->serialString();
 
+    // Remembered from an earlier run: most likely just without power, so a tidy-up, not a fault.
+    if (d->remembered()) {
+        out << Finding{ QStringLiteral("notSeen"), Severity::Info,
+                        d->lastSeen().isValid() ? tr("last seen %1").arg(QLocale().toString(d->lastSeen().date(), QStringLiteral("MMM d")))
+                                                : QString() };
+        return out;
+    }
+
     if (!d->online()) {
         out << Finding{ QStringLiteral("offline"), Severity::Critical,
                         d->lastSeen().isValid() ? tr("last seen %1").arg(d->lastSeen().toString(QStringLiteral("ddd h:mm ap")))
@@ -212,7 +224,7 @@ void Audit::update()
         QVariantMap map;
     };
     QList<Row> rows;
-    m_healthy = m_warnings = m_critical = 0;
+    m_healthy = m_warnings = m_critical = m_remembered = 0;
 
     for (Device *d : m_manager->devices()) {
         const QList<Finding> findings = check(d);
@@ -236,7 +248,9 @@ void Audit::update()
                 worst = std::max(worst, f.severity);
             }
         }
-        if (!problem)
+        if (d->remembered())
+            ++m_remembered;
+        else if (!problem)
             ++m_healthy;
         else if (worst == Severity::Critical)
             ++m_critical;
