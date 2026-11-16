@@ -152,19 +152,27 @@ Flickable {
                     Layout.fillWidth: true
                     spacing: 12
 
-                    Row {
-                        spacing: roomGrid.gap
-                        Repeater {
-                            model: roomRow.rooms
-                            delegate: RoomTile {
-                                required property var modelData
-                                room: modelData
-                                expanded: view.isExpanded(modelData)
-                                width: roomGrid.cellWidth
-                                height: 156
-                                onOpened: view.openGroup(modelData.name, modelData.devices)
-                                onToggled: view.toggleExpanded(modelData)
-                                dragHost: view
+                    // The Item takes its width from the layout. Left to the layout, the Row's own
+                    // width (its tiles) would hold the grid at its widest, and the column count
+                    // follows the grid's width: once wide, it would never wrap again.
+                    Item {
+                        Layout.fillWidth: true
+                        implicitHeight: 156
+
+                        Row {
+                            spacing: roomGrid.gap
+                            Repeater {
+                                model: roomRow.rooms
+                                delegate: RoomTile {
+                                    required property var modelData
+                                    room: modelData
+                                    expanded: view.isExpanded(modelData)
+                                    width: roomGrid.cellWidth
+                                    height: 156
+                                    onOpened: view.openGroup(modelData.name, modelData.devices)
+                                    onToggled: view.toggleExpanded(modelData)
+                                    dragHost: view
+                                }
                             }
                         }
                     }

@@ -92,8 +92,10 @@ Item {
             delegate: Orb {
                 required property string modelData
                 required property int index
-                x: cluster.spots[index][0]
-                y: cluster.spots[index][1]
+                // While the colours change from three to two, the third orb outlives its spot.
+                readonly property var spot: cluster.spots[index] || [0, 0]
+                x: spot[0]
+                y: spot[1]
                 z: -index
                 width: 24
                 height: 24
