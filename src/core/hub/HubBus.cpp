@@ -128,7 +128,7 @@ bool Bus::open(const Options &o, std::string *error)
     // History from the persistence service and the hub: the newest of each light and room.
     const auto stored = [this](auto &topic) {
         topic.guarantees.persistent();
-        topic.history_depth(1);
+        topic.history_depth(2);   // the data, and a notification without data after it
         topic.watch.on_data_available = [this] {
             if (onActivity)
                 onActivity();
@@ -183,25 +183,27 @@ Updates Bus::take()
     Updates u;
     if (!m)
         return u;
-    // updates(): what this reader hasn't read yet, a disposed instance included (its key only).
+    // updates(): what this reader hasn't read yet. A disposed instance is gone (a light forgotten at
+    // the hub); one whose writer merely went (the hub restarting) still stands. A notification
+    // without data has empty fields, and is skipped.
     for (const auto &row : m->devices.updates()) {
-        if (row.is_alive())
-            u.devices.push_back(toRecord(row.data()));
-        else if (row.is_disposed())
+        if (row.is_disposed())
             u.goneDevices.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.devices.push_back(toRecord(row.data()));
     }
     for (const auto &row : m->rooms.updates()) {
-        if (row.is_alive())
-            u.rooms.push_back(toRecord(row.data()));
-        else if (row.is_disposed())
+        if (row.is_disposed())
             u.goneRooms.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.rooms.push_back(toRecord(row.data()));
     }
     for (const auto &row : m->states.updates()) {
-        if (row.is_alive())
+        if (!row.is_disposed() && row.data().device_id[0] != '\0')
             u.states.push_back(toRecord(row.data()));
     }
     for (const auto &row : m->targets.updates()) {
-        if (row.is_alive())
+        if (!row.is_disposed() && row.data().device_id[0] != '\0')
             u.targets.push_back(toRecord(row.data()));
     }
     return u;
