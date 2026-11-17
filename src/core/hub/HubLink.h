@@ -1,0 +1,92 @@
+#pragma once
+
+#include "HubBus.h"
+
+#include <QHash>
+#include <QObject>
+#include <QSet>
+#include <QString>
+
+#include <atomic>
+
+namespace lumen {
+
+// Lumen's link to Lumen Hub over Nexus DDS: joins the hub's domain, keeps the newest of what the hub
+// publishes (devices, rooms, light state and targets), and sends it commands. DeviceManager uses it
+// while the hub is there; without it, Lumen talks to the lights directly.
+//
+// Settings (saved): whether to use the hub, its domain, and its address. The address is for
+// networks that drop DDS discovery multicast, which most Wi-Fi does: Lumen then announces itself to
+// the hub directly. Empty: multicast only.
+class HubLink : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool available READ available CONSTANT)   // this build has Nexus DDS
+    Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(int domain READ domain WRITE setDomain NOTIFY settingsChanged)
+    Q_PROPERTY(QString address READ address WRITE setAddress NOTIFY settingsChanged)
+    // "off" (not enabled, or no Nexus), "looking" (on the bus, no hub yet), "connected", "error".
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool connected READ connected NOTIFY statusChanged)
+    Q_PROPERTY(QString error READ error NOTIFY statusChanged)
+    Q_PROPERTY(int deviceCount READ deviceCount NOTIFY statusChanged)
+
+public:
+    static inline const int kDefaultDomain = 157;
+
+    // `persistent`: settings from and to QSettings. `qosFile`: where the peer list is written.
+    explicit HubLink(bool persistent, const QString &qosFile, QObject *parent = nullptr);
+    ~HubLink() override;
+
+    bool available() const { return hub::Bus::available(); }
+    bool enabled() const { return m_enabled; }
+    void setEnabled(bool enabled);
+    int domain() const { return m_domain; }
+    void setDomain(int domain);
+    QString address() const { return m_address; }
+    void setAddress(const QString &address);
+
+    QString status() const;
+    bool connected() const { return m_present; }
+    QString error() const { return m_error; }
+    int deviceCount() const { return int(m_devices.size()); }
+
+    // The newest of each, by id.
+    const QHash<QString, hub::DeviceRecord> &devices() const { return m_devices; }
+    const hub::RoomRecord *room(const QString &id) const;
+    const hub::StateRecord *state(const QString &deviceId) const;
+    const hub::TargetRecord *target(const QString &deviceId) const;
+
+    // Sends a command (client is filled in). @return false if not connected or the send fails.
+    bool send(hub::Command command);
+
+signals:
+    void settingsChanged();
+    void statusChanged();
+    // Records for these devices (Device.id) arrived or changed, rooms included.
+    void updated(const QSet<QString> &deviceIds);
+    // These devices were removed from the hub (forgotten there), not just out of reach.
+    void removed(const QStringList &deviceIds);
+
+private:
+    void reopen();
+    void drain();
+    void save();
+
+    bool m_persistent;
+    QString m_qosFile;
+    bool m_enabled = true;
+    int m_domain = kDefaultDomain;
+    QString m_address;
+    QString m_error;
+    bool m_present = false;
+    hub::Bus m_bus;
+    std::atomic<bool> m_drainQueued{ false };
+
+    QHash<QString, hub::DeviceRecord> m_devices;
+    QHash<QString, hub::RoomRecord> m_rooms;
+    QHash<QString, hub::StateRecord> m_states;
+    QHash<QString, hub::TargetRecord> m_targets;
+};
+
+} // namespace lumen

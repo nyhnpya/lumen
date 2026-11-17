@@ -3,6 +3,7 @@
 #include "devices/DeviceManager.h"
 #include "audit/Audit.h"
 #include "devices/KnownDevices.h"
+#include "hub/HubLink.h"
 #include "devices/LookCopier.h"
 #include "devices/RoomListModel.h"
 #include "lifx/Discovery.h"
@@ -79,6 +80,10 @@ int main(int argc, char *argv[])
 
     lumen::Config config(true);   // saved settings, editable on the Settings screen
     lumen::DeviceManager manager(&client, &discovery, &config);
+    // Lumen Hub over Nexus DDS: while it's there, Lumen shows and drives the lights through it.
+    lumen::HubLink hub(true, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                 + QStringLiteral("/hub-qos.xml"));
+    manager.setHub(&hub);
     // Lights found in earlier runs, so ones switched off at the wall still show in their rooms.
     lumen::KnownDevices known(&manager, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                                             + QStringLiteral("/devices.json"));
@@ -154,6 +159,7 @@ int main(int argc, char *argv[])
         backends->setProperty("cloud", QVariant::fromValue(&cloud));
         backends->setProperty("audit", QVariant::fromValue(&audit));
         backends->setProperty("dock", QVariant::fromValue(&dock));
+        backends->setProperty("hub", QVariant::fromValue(&hub));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

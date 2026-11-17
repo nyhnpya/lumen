@@ -1,0 +1,92 @@
+// Lumen through Lumen Hub, end to end: a real lumen-hub drives a simulated bulb on 127.0.0.1, and
+// Lumen's HubLink and DeviceManager talk to it over Nexus DDS on a test domain.
+//
+// Needs the hub: LUMEN_HUB_BINARY=/path/to/lumen-hub. Skipped without it.
+
+#include "FakeBulb.h"
+#include "devices/DeviceManager.h"
+#include "hub/HubLink.h"
+#include "lifx/Discovery.h"
+#include "lifx/LanClient.h"
+
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace lumen;
+using namespace lumen::lifx;
+
+namespace {
+constexpr int kTestDomain = 199;   // apart from the real home's
+}
+
+class TestHub : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void throughTheHub();
+};
+
+void TestHub::throughTheHub()
+{
+    const QString binary = qEnvironmentVariable("LUMEN_HUB_BINARY");
+    if (binary.isEmpty())
+        QSKIP("set LUMEN_HUB_BINARY to a lumen-hub build to run this");
+    if (!hub::Bus::available())
+        QSKIP("this build has no Nexus DDS");
+
+    const Serial serial{ 0xd0, 0x73, 0xd5, 0x00, 0x00, 0x42 };
+    const QString serialText = serialToString(serial);
+    sim::FakeBulb bulb(serial);
+    bulb.state().label = QStringLiteral("Hub Bulb");
+    bulb.state().group = Membership{ QByteArray(16, '\x11'), QStringLiteral("Hub Room"), 1 };
+    QVERIFY(bulb.bind());
+
+    QTemporaryDir data;
+    QVERIFY(data.isValid());
+    QProcess hubProcess;
+    hubProcess.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    hubProcess.start(binary, { QStringLiteral("--insecure"), QStringLiteral("--listen"), QStringLiteral("127.0.0.1:0"),
+                               QStringLiteral("--no-broadcast"), QStringLiteral("--scan"),
+                               QStringLiteral("127.0.0.1:%1").arg(bulb.endpoint().port), QStringLiteral("--dds-domain"),
+                               QString::number(kTestDomain), QStringLiteral("--data"), data.path() });
+    QVERIFY(hubProcess.waitForStarted());
+
+    LanClient client;
+    QVERIFY(client.bind());
+    Discovery discovery(&client);
+    discovery.setBroadcastEnabled(false);
+    DeviceManager manager(&client, &discovery);
+    HubLink link(false, data.filePath(QStringLiteral("hub-qos.xml")));
+    link.setDomain(kTestDomain);
+    manager.setHub(&link);
+
+    // The hub finds the bulb and publishes it; Lumen goes through the hub and shows it.
+    QTRY_VERIFY_WITH_TIMEOUT(manager.viaHub(), 30000);
+    Device *d = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((d = manager.find(serialText)) && d->group() == QStringLiteral("Hub Room"), 15000);
+    QCOMPARE(d->label(), QStringLiteral("Hub Bulb"));
+    QVERIFY(d->online());
+    QVERIFY(d->powered());
+
+    // A change goes to the hub as a command: pending here, delivered by the hub, then settled.
+    manager.setPower(serialText, false);
+    QVERIFY(d->powerPending());
+    QVERIFY(!d->targetPowered());
+    QTRY_VERIFY_WITH_TIMEOUT(!bulb.state().powered, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!d->powered() && !d->powerPending(), 10000);
+
+    manager.setBrightness(serialText, 0.25);
+    QTRY_VERIFY_WITH_TIMEOUT(std::abs(int(bulb.state().color.brightness) - 16384) < 700, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!d->colorPending() && std::abs(d->brightness() - 0.25) < 0.01, 10000);
+    QVERIFY(d->lastFailure().isEmpty());
+
+    // The hub goes: Lumen goes back to the lights directly.
+    hubProcess.terminate();
+    QVERIFY(hubProcess.waitForFinished(10000));
+    QTRY_VERIFY_WITH_TIMEOUT(!manager.viaHub(), 60000);
+}
+
+QTEST_GUILESS_MAIN(TestHub)
+#include "tst_hub.moc"

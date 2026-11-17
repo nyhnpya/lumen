@@ -1,5 +1,7 @@
 #include "DeviceManager.h"
 
+#include "hub/HubLink.h"
+
 #include <QJsonArray>
 #include <QStringList>
 #include <QUuid>
@@ -31,6 +33,19 @@ bool sameColor(const Hsbk &want, const Hsbk &got, bool hasColor, int permille, i
 }
 
 int slot(Device::Attribute a) { return static_cast<int>(a); }
+
+// A colour as Lumen Hub publishes it (degrees and fractions) on LIFX's scale.
+Hsbk hubHsbk(float hue, float saturation, float brightness, int kelvin)
+{
+    return Hsbk{ static_cast<quint16>(std::lround(double(hue) * 65536.0 / 360.0) & 0xFFFF), toWord(saturation),
+                 toWord(brightness), static_cast<quint16>(std::clamp(kelvin, 1500, 9000)) };
+}
+
+// The hub's id for a LIFX light: "lifx-" and its serial in hex.
+QString hubId(const Serial &serial)
+{
+    return QStringLiteral("lifx-") + QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(serial.data()), 6).toHex());
+}
 
 MessageType setMessage(Device::Attribute a)
 {
@@ -614,6 +629,24 @@ void DeviceManager::startWrite(Device *d, Attribute a, int durationMs, const Qos
     w.durationMs = durationMs;
     d->m_lastFailure.clear();
 
+    // Through Lumen Hub: it delivers the change and publishes it as pending, then settled or failed.
+    // Until its target arrives, the change shows as pending here; if none does in time, let it go.
+    if (m_viaHub && (a == Attribute::Power || a == Attribute::Color) && sendToHub(d, a, durationMs)) {
+        if (qos.reliability == Qos::Reliability::BestEffort) {
+            clearDesired(d, a);
+        } else {
+            const int id = w.id;
+            QTimer::singleShot(qos.deadlineMs, d, [this, d, a, id] {
+                if (stillWanted(d, a, id)) {
+                    clearDesired(d, a);
+                    emit d->changed();
+                }
+            });
+        }
+        emit d->changed();
+        return;
+    }
+
     if (qos.reliability == Qos::Reliability::BestEffort) {
         // Fire and forget: nothing pending, so the UI keeps showing what the device last reported.
         LanClient::Request request;
@@ -721,6 +754,173 @@ void DeviceManager::clearDesired(Device *d, Attribute a)
     case Attribute::Group: d->m_desiredGroup.reset(); break;
     case Attribute::Count: break;
     }
+}
+
+// ---- Lumen Hub ---------------------------------------------------------------------------------
+
+void DeviceManager::setHub(HubLink *hub)
+{
+    m_hub = hub;
+    connect(hub, &HubLink::statusChanged, this, &DeviceManager::updateHubMode);
+    connect(hub, &HubLink::updated, this, [this](const QSet<QString> &ids) {
+        updateHubMode();
+        if (m_viaHub) {
+            for (const QString &id : ids)
+                applyHub(id);
+        }
+    });
+    connect(hub, &HubLink::removed, this, [this](const QStringList &ids) {
+        if (!m_viaHub)
+            return;
+        for (Device *d : QList<Device *>(m_ordered)) {
+            if (ids.contains(hubId(d->m_serial)))
+                forget(d->serialString());
+        }
+    });
+    updateHubMode();
+}
+
+void DeviceManager::updateHubMode()
+{
+    const bool want = m_hub && m_hub->connected() && m_hub->deviceCount() > 0;
+    if (want == m_viaHub)
+        return;
+    m_viaHub = want;
+
+    if (m_viaHub) {
+        // The hub drives the lights now: stop polling and delivering, and show what it reports.
+        m_pollTimer.stop();
+        m_discovery->stop();
+        for (Device *d : std::as_const(m_ordered)) {
+            for (Device::Write &w : d->m_writes)
+                w.id = ++m_nextWriteId;   // any delivery loop in flight stops at its next step
+            d->m_desiredPower.reset();
+            d->m_desiredColor.reset();
+        }
+        m_hubTargets.clear();
+        for (auto it = m_hub->devices().cbegin(); it != m_hub->devices().cend(); ++it)
+            applyHub(it.key());
+    } else {
+        // Back to the lights directly: read every one afresh.
+        m_pollTimer.start();
+        m_discovery->start();
+        for (Device *d : std::as_const(m_ordered))
+            queryAll(d);
+    }
+    emit viaHubChanged();
+}
+
+// A light as the hub reports it. The only place Device state is written from the hub.
+void DeviceManager::applyHub(const QString &id)
+{
+    const auto it = m_hub->devices().constFind(id);
+    if (it == m_hub->devices().cend())
+        return;
+    const hub::DeviceRecord &r = *it;
+    const auto serial = serialFromString(QString::fromStdString(r.hardwareId));
+    if (!serial)
+        return;
+
+    const QString address = QString::fromStdString(r.address);
+    const qsizetype colon = address.lastIndexOf(QLatin1Char(':'));
+    const Endpoint endpoint{ QHostAddress(address.left(colon)), quint16(colon > 0 ? address.mid(colon + 1).toUInt() : kDefaultPort) };
+
+    Device *d = m_devices.value(serialToString(*serial));
+    const bool added = !d;
+    if (added) {
+        d = new Device(*serial, endpoint, this);
+        m_devices.insert(d->serialString(), d);
+        m_ordered.append(d);
+    } else if (!endpoint.address.isNull() && !(d->m_endpoint == endpoint)) {
+        d->m_endpoint = endpoint;
+    }
+
+    d->m_label = QString::fromStdString(r.name);
+
+    // Room: "lifx-" and the group's UUID in hex; empty for none.
+    const QString roomId = QString::fromStdString(r.roomId);
+    if (roomId.startsWith(QStringLiteral("lifx-"))) {
+        const QByteArray groupId = QByteArray::fromHex(roomId.mid(5).toLatin1());
+        const hub::RoomRecord *room = m_hub->room(roomId);
+        const quint64 updatedAt = d->m_group.id == groupId ? d->m_group.updatedAt : 0;
+        d->m_group = Membership{ groupId, room ? QString::fromStdString(room->name) : d->m_group.label, updatedAt };
+        d->m_groupKnown = true;
+    } else if (roomId.isEmpty()) {
+        d->m_group = Membership{};
+        d->m_groupKnown = true;
+    }
+
+    const QString spec = QString::fromStdString(r.specId);
+    if (spec.startsWith(QStringLiteral("lifx-"))) {
+        const quint32 pid = spec.mid(5).toUInt();
+        if (pid != d->m_product.pid)
+            d->m_product = lookupProduct(1, pid);
+    }
+
+    // Firmware as Lumen writes it: "3.90", the minor in two digits.
+    const QStringList firmware = QString::fromStdString(r.firmware).split(QLatin1Char('.'));
+    if (firmware.size() == 2) {
+        const quint32 major = firmware[0].toUInt();
+        const quint32 minor = firmware[1].toUInt();
+        d->m_firmware = QStringLiteral("%1.%2").arg(major).arg(minor, 2, 10, QLatin1Char('0'));
+        d->m_firmwareVersion = major << 16 | minor;
+    }
+
+    if (const hub::StateRecord *s = m_hub->state(id)) {
+        d->m_online = s->reachability == hub::Reachability::Reachable;
+        d->m_remembered = s->reachability == hub::Reachability::NotSeen;
+        d->m_powered = s->on;
+        d->m_color = hubHsbk(s->hue, s->saturation, s->brightness, s->kelvin);
+        if (s->reportedAt > 0)
+            d->m_lastSeen = QDateTime::fromMSecsSinceEpoch(s->reportedAt);
+    }
+
+    // What the hub is delivering, applied when the target itself changes, so a state update arriving
+    // just after a command doesn't wipe the change that's pending here.
+    const hub::TargetRecord *t = m_hub->target(id);
+    if (t && m_hubTargets.value(id, -1) != t->requestedAt) {
+        m_hubTargets.insert(id, t->requestedAt);
+        const QString failure = QString::fromStdString(t->lastFailure);
+        const auto apply = [this, d, &failure](auto &desired, bool pending, auto value, Attribute a) {
+            const bool was = desired.has_value();
+            d->m_writes[slot(a)].id = ++m_nextWriteId;   // our own wait for the hub's answer is over
+            if (pending)
+                desired = value;
+            else
+                desired.reset();
+            if (was && !pending)
+                emit requestSettled(d, failure.isEmpty());
+        };
+        apply(d->m_desiredPower, t->powerPending, t->on, Attribute::Power);
+        apply(d->m_desiredColor, t->colorPending, hubHsbk(t->hue, t->saturation, t->brightness, t->kelvin), Attribute::Color);
+        d->m_lastFailure = failure;
+    }
+
+    if (added) {
+        emit deviceAdded(d);
+        emit countChanged();
+    }
+    compareFirmware(d->m_product.pid);
+    emit d->changed();
+}
+
+bool DeviceManager::sendToHub(Device *d, Attribute a, int durationMs)
+{
+    hub::Command c;
+    c.deviceId = hubId(d->m_serial).toStdString();
+    c.durationMs = durationMs;
+    if (a == Attribute::Power) {
+        c.setPower = true;
+        c.on = d->m_desiredPower.value_or(d->m_powered);
+    } else {
+        const Hsbk h = d->m_desiredColor.value_or(d->m_color);
+        c.setHue = c.setSaturation = c.setBrightness = c.setKelvin = true;
+        c.hue = float(h.hue * 360.0 / 65536.0);
+        c.saturation = float(h.saturation / 65535.0);
+        c.brightness = float(h.brightness / 65535.0);
+        c.kelvin = h.kelvin;
+    }
+    return m_hub->send(c);
 }
 
 } // namespace lumen

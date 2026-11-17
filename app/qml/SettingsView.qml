@@ -111,6 +111,127 @@ Flickable {
             }
         }
 
+        // Lumen Hub: the home hub on Nexus DDS. While it's there, Lumen goes through it.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: App.hub.available
+            spacing: 10
+
+            Text {
+                text: "Lumen Hub"
+                color: Theme.text
+                font.family: Theme.fontDisplay
+                font.pixelSize: Theme.sizeH2
+                font.weight: Font.DemiBold
+            }
+            Panel {
+                Layout.fillWidth: true
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 14
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text {
+                                text: "Use Lumen Hub"
+                                color: Theme.text
+                                font.family: Theme.fontBody
+                                font.pixelSize: Theme.sizeBody
+                                font.weight: Font.Medium
+                            }
+                            Text {
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                text: "When the hub is on the network, Lumen shows your lights as the hub reports them "
+                                      + "and sends it your changes, so the hub is the one driving the lights. When it "
+                                      + "isn't, Lumen talks to the lights directly."
+                                color: Theme.muted
+                                font.family: Theme.fontBody
+                                font.pixelSize: Theme.sizeSmall
+                            }
+                        }
+                        GlowSwitch {
+                            checked: App.hub.enabled
+                            onClicked: App.hub.enabled = !App.hub.enabled
+                            Accessible.name: "Use Lumen Hub"
+                        }
+                    }
+
+                    // Where things stand, in a sentence.
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        visible: App.hub.enabled
+                        text: App.hub.status === "connected"
+                              ? (App.manager.viaHub ? "Connected. Lumen is going through the hub (" + App.hub.deviceCount + " lights)."
+                                                    : "Connected. Waiting for the hub's lights…")
+                              : App.hub.status === "error" ? "Can't join the hub's domain: " + App.hub.error
+                              : "Looking for the hub on domain " + App.hub.domain + "… Lumen talks to the lights directly meanwhile."
+                        color: App.hub.status === "connected" ? Theme.ok : App.hub.status === "error" ? Theme.crit : Theme.muted
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        visible: App.hub.enabled
+                        columns: view.narrow ? 1 : 2
+                        columnSpacing: 16
+                        rowSpacing: 6
+
+                        Text {
+                            text: "Domain"
+                            color: Theme.muted
+                            font.family: Theme.fontBody
+                            font.pixelSize: Theme.sizeSmall
+                        }
+                        Text {
+                            text: "Hub address"
+                            visible: !view.narrow
+                            color: Theme.muted
+                            font.family: Theme.fontBody
+                            font.pixelSize: Theme.sizeSmall
+                        }
+                        NumberField {
+                            value: App.hub.domain
+                            from: 0
+                            to: 232
+                            onEdited: v => App.hub.domain = v
+                            Accessible.name: "Lumen Hub domain"
+                        }
+                        Text {
+                            text: "Hub address"
+                            visible: view.narrow
+                            color: Theme.muted
+                            font.family: Theme.fontBody
+                            font.pixelSize: Theme.sizeSmall
+                        }
+                        LumenField {
+                            Layout.fillWidth: true
+                            text: App.hub.address
+                            placeholderText: "e.g. 192.168.1.111 (needed on most Wi-Fi)"
+                            onEditingFinished: App.hub.address = text
+                            Accessible.name: "Lumen Hub address"
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: App.hub.enabled
+                        wrapMode: Text.Wrap
+                        text: "Most Wi-Fi doesn't carry the multicast DDS uses to find things, so give the hub's address "
+                              + "and Lumen will reach it directly."
+                        color: Theme.faint
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeMeta
+                    }
+                }
+            }
+        }
+
         // LIFX Cloud: one token, kept in the Keychain; Lumen signs in by itself after that.
         ColumnLayout {
             Layout.fillWidth: true

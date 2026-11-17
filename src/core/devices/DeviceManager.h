@@ -13,6 +13,8 @@
 
 namespace lumen {
 
+class HubLink;
+
 // Turns discovery results into Device objects and keeps them in step with the devices themselves.
 //
 // Request/state, not command/response: Device fields are written only from State messages the
@@ -22,6 +24,8 @@ class DeviceManager : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    // Lumen Hub is driving the lights: what's shown comes from the hub, and changes go to it.
+    Q_PROPERTY(bool viaHub READ viaHub NOTIFY viaHubChanged)
 
 public:
     // Timings and reliability come from `config`, live; without one the manager uses its own defaults.
@@ -33,6 +37,13 @@ public:
     Device *find(const QString &serial) const;
 
     Config *config() const { return m_config; }
+
+    // Lumen Hub. While it's there (and has lights), Lumen shows what the hub reports and sends it
+    // power and colour changes, instead of polling and driving the lights itself; when it goes,
+    // Lumen goes back to the lights directly. Renaming, moving rooms and the Workbench still go to
+    // the light directly; the hub picks up the result.
+    void setHub(HubLink *hub);
+    bool viaHub() const { return m_viaHub; }
     // Shorthands for the corresponding Config values.
     void setPollInterval(int ms) { m_config->setValue(Config::PollIntervalMs, ms); }
     void setOfflineThreshold(int misses) { m_config->setValue(Config::OfflineAfterMisses, misses); }
@@ -106,6 +117,7 @@ signals:
     void deviceAdded(lumen::Device *device);
     void deviceRemoved(lumen::Device *device);   // the object is deleted later
     void countChanged();
+    void viaHubChanged();
     // A Reliable request finished: the device reported the value, or the deadline passed first.
     // Not emitted when a newer request for the same attribute replaces it.
     void requestSettled(lumen::Device *device, bool confirmed);
@@ -136,6 +148,9 @@ private:
     void markResponsive(Device *device);
     void compareFirmware(quint32 productId);
     void markMissed(Device *device);
+    void updateHubMode();
+    void applyHub(const QString &hubId);
+    bool sendToHub(Device *device, Attribute attribute, int durationMs);
     void applyConfig();
     int fade(int durationMs) const { return durationMs < 0 ? m_config->value(Config::FadeMs) : durationMs; }
 
@@ -147,6 +162,9 @@ private:
     QTimer m_pollTimer;
     QElapsedTimer m_clock;
     int m_nextWriteId = 0;
+    HubLink *m_hub = nullptr;
+    bool m_viaHub = false;
+    QHash<QString, qint64> m_hubTargets;   // per hub device: requestedAt of the target last applied
 };
 
 } // namespace lumen

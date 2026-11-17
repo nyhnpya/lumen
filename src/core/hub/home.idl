@@ -1,0 +1,195 @@
+// home.idl -- the home hub's data model on Nexus DDS.
+//
+// A copy of lumen-hub's idl/home.idl, which is the original: change it there, then copy it here.
+//
+// Vendor-neutral: nothing here is LIFX-specific. A device's maker and model are plain values
+// (manufacturer "LIFX", model "Downlight US"); its native identity (a LIFX serial, a Zigbee EUI-64,
+// a Matter node id) is just `hardware_id`. Everything the hub publishes is PERSISTENT with
+// KEEP_ALL history, served by the Nexus persistence service, and the hub reads its own topics
+// back at start (known devices, pending changes, specs).
+//
+// Topics: home_device, home_room, home_light_state, home_light_target (published by lumen-hub,
+// src/hub.c), and home_light_command (clients to the hub). DeviceSpec, PowerModel, PowerSample and
+// EnergyHour are next.
+//
+// Ids: a LIFX light is "lifx-" and its serial in hex ("lifx-d073d5123456"); a LIFX group (room)
+// is "lifx-" and its UUID in hex.
+//
+// Units: brightness and saturation 0-1, hue degrees 0-360, colour temperature kelvin, power
+// watts, energy watt-hours, times milliseconds since the Unix epoch (UTC).
+
+module home
+{
+    // ---- Identity and layout -------------------------------------------------------------------
+
+    enum DeviceKind
+    {
+        DEVICE_LIGHT,
+        DEVICE_PLUG,
+        DEVICE_SWITCH,
+        DEVICE_SENSOR,
+        DEVICE_OTHER
+    };
+
+    // A device the hub knows. Published when any of it changes; the timestamps alone don't count.
+    struct Device
+    {
+        @key string<64> id;             // the hub's own id for it; stable for the device's life
+        DeviceKind kind;
+        string<64> name;                // what people call it ("Hallway 1")
+        string<64> room_id;             // Room.id; empty when not in a room
+        string<64> spec_id;             // DeviceSpec.id: what model of thing it is
+        string<64> hardware_id;         // its native identity (MAC, EUI-64, node id)
+        string<32> firmware;            // as the device reports it ("3.90")
+        string<64> address;             // how the hub reaches it ("192.168.1.42:56700")
+        long long first_seen;           // ms
+        long long last_seen;            // ms; last time it answered, as of this sample
+    };
+
+    // A room. The hub takes rooms from its devices (LIFX groups today).
+    struct Room
+    {
+        @key string<64> id;
+        string<64> name;
+        string<64> home_id;             // several homes, one hub: later
+    };
+
+    // ---- Hardware specs (configuration) --------------------------------------------------------
+
+    // What a model of device is and can do, from the maker's published specs. One per model.
+    struct DeviceSpec
+    {
+        @key string<64> id;             // e.g. "lifx-179"
+        string<32> manufacturer;        // "LIFX"
+        string<64> model;               // "Downlight US"
+        DeviceKind kind;
+        boolean dimmable;
+        boolean color;                  // full colour (hue and saturation)
+        boolean tunable_white;          // a range of white temperatures
+        boolean infrared;               // night-vision LEDs
+        boolean multizone;              // zones along a strip
+        boolean matrix;                 // a 2-D grid of zones
+        boolean energy_meter;           // reports its own power (none of today's lights)
+        long kelvin_min;
+        long kelvin_max;
+        long lumens_max;                // 0 when not published
+        long cri;                       // colour rendering index; 0 when not published
+        float input_volts;
+        string<256> source;             // where the numbers came from (URL or "measured")
+    };
+
+    // How a model of light draws power: the parameters of the hub's estimate. One per model, and
+    // optionally one per device (id = Device.id) when a device has been measured.
+    //
+    //   off (Wi-Fi only)  watts = standby_watts
+    //   on                watts = standby_watts + (full - standby_watts) * brightness^brightness_exponent
+    //                     where full = full_white_watts blended toward full_color_watts by saturation
+    enum PowerSource
+    {
+        POWER_RATED,                    // from the maker's rated wattage only
+        POWER_PUBLISHED,                // from published measurements (labels, reviews)
+        POWER_MEASURED                  // measured in this home
+    };
+
+    struct PowerModel
+    {
+        @key string<64> id;             // a DeviceSpec.id, or a Device.id for a per-device override
+        float rated_watts;              // the maker's rated maximum
+        float standby_watts;            // on mains, off in the app
+        float full_white_watts;         // brightness 1, saturation 0
+        float full_color_watts;         // brightness 1, saturation 1
+        float brightness_exponent;      // 1 = power proportional to brightness
+        PowerSource basis;
+        string<256> source;
+    };
+
+    // ---- State -----------------------------------------------------------------------------
+
+    enum Reachability
+    {
+        REACHABLE,
+        NOT_RESPONDING,                 // stopped answering while the hub was running
+        NOT_SEEN                        // hasn't answered since the hub started (likely no power)
+    };
+
+    // A light as it last reported itself. Published when it changes, not on every poll;
+    // reported_at is the last answer as of this sample.
+    struct LightState
+    {
+        @key string<64> device_id;
+        Reachability reachability;
+        boolean on;
+        float brightness;
+        float hue;
+        float saturation;
+        long kelvin;
+        long long reported_at;          // ms
+    };
+
+    // What the hub is driving a light to, while a change is pending; and the last one that failed.
+    struct LightTarget
+    {
+        @key string<64> device_id;
+        boolean power_pending;
+        boolean on;
+        boolean color_pending;
+        float brightness;
+        float hue;
+        float saturation;
+        long kelvin;
+        string<64> last_failure;        // empty when none
+        long long requested_at;         // ms
+    };
+
+    // ---- Commands ----------------------------------------------------------------------------
+
+    // A request to change lights, from any client (the Lumen app, a scene, an automation). Sent as
+    // an event (reliable, not kept): the hub delivers it to the lights Reliably and reports the
+    // outcome in LightTarget (pending, then settled or failed) and LightState (what the light says).
+    // A command sent while no hub is running is lost; the client sees no target change.
+    //
+    // Which lights: device_id for one; else room_id for every light in the room; both empty for
+    // every light. Only the fields marked set change.
+    struct LightCommand
+    {
+        string<64> client;              // who sent it ("lumen-mac"); for the hub's log
+        string<64> device_id;           // Device.id
+        string<64> room_id;             // Room.id
+        boolean set_power;
+        boolean on;
+        boolean set_brightness;
+        float brightness;               // 0-1
+        boolean set_hue;
+        float hue;                      // degrees
+        boolean set_saturation;
+        float saturation;               // 0-1
+        boolean set_kelvin;
+        long kelvin;
+        long duration_ms;               // the transition; -1 for the hub's default
+        long long sent_at;              // ms
+    };
+
+    // ---- Energy ------------------------------------------------------------------------------
+
+    // The estimated draw whenever it changes (a light turned on, dimmed, recoloured, lost power).
+    struct PowerSample
+    {
+        @key string<64> device_id;
+        long long at;                   // ms
+        float watts;                    // 0 when the device can't be reached
+        Reachability reachability;
+        PowerSource basis;
+    };
+
+    // Energy per device per hour, published at the end of each hour (and updated during it).
+    struct EnergyHour
+    {
+        @key string<64> device_id;
+        @key long long hour_start;      // ms, on the hour (UTC)
+        float watt_hours;
+        long seconds_on;
+        long seconds_standby;           // off in the app, still drawing
+        long seconds_unreachable;       // counted as 0 W
+        PowerSource basis;
+    };
+};
