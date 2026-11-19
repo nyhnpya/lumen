@@ -25,10 +25,8 @@ void copyText(char (&to)[N], const std::string &from)
     std::snprintf(to, N, "%s", from.c_str());
 }
 
-// The participant QoS that names where Lumen announces itself: this host, the multicast group (for
-// networks that carry it), and `peers`: the local networks' broadcast addresses (which home Wi-Fi
-// carries when it drops DDS multicast, so the hub is found with nothing to set up) and any hub
-// address given.
+// The participant QoS that names where Lumen announces itself: this host, the multicast group, and
+// the hub's address.
 bool writeQos(const std::string &path, const std::vector<std::string> &peers)
 {
     std::ofstream out(path, std::ios::trunc);

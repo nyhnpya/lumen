@@ -15,9 +15,8 @@ namespace lumen {
 // publishes (devices, rooms, light state and targets), and sends it commands. DeviceManager uses it
 // while the hub is there; without it, Lumen talks to the lights directly.
 //
-// Settings (saved): whether to use the hub, its domain, and its address. Lumen finds the hub by
-// itself on the home network (multicast, and broadcast for Wi-Fi that drops multicast); the
-// address is only for a hub it can't reach that way, such as one on another subnet or over a VPN.
+// Settings (saved): whether to use the hub, its domain, and its address. On a wired network Lumen
+// finds the hub by multicast; the address is for a hub multicast doesn't reach, such as one on Wi-Fi.
 class HubLink : public QObject
 {
     Q_OBJECT

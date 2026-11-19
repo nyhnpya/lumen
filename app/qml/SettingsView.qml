@@ -221,7 +221,7 @@ Flickable {
                         LumenField {
                             Layout.fillWidth: true
                             text: App.hub.address
-                            placeholderText: "Optional: found by itself on your network"
+                            placeholderText: "e.g. 192.168.1.111"
                             onEditingFinished: App.hub.address = text
                             Accessible.name: "Lumen Hub address"
                         }
@@ -230,8 +230,7 @@ Flickable {
                         Layout.fillWidth: true
                         visible: App.hub.enabled
                         wrapMode: Text.Wrap
-                        text: "Lumen finds the hub by itself on your network. Give its address only if it's somewhere "
-                              + "Lumen can't see, such as another subnet or over a VPN."
+                        text: "Lumen finds a wired hub by itself. If the hub is on Wi-Fi, give its address here."
                         color: Theme.faint
                         font.family: Theme.fontBody
                         font.pixelSize: Theme.sizeMeta

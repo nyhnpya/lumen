@@ -3,7 +3,6 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QNetworkInterface>
 #include <QSettings>
 #include <QSysInfo>
 
@@ -104,23 +103,12 @@ void HubLink::reopen()
         hub::Bus::Options o;
         o.domain = m_domain;
         o.participant = "lumen";
-        // Each local network's own broadcast address (192.168.1.255, say): home Wi-Fi carries it when
-        // it drops the DDS discovery multicast. Nexus won't send to 255.255.255.255.
-        for (const QNetworkInterface &i : QNetworkInterface::allInterfaces()) {
-            const auto flags = i.flags();
-            if (!flags.testFlag(QNetworkInterface::IsUp) || !flags.testFlag(QNetworkInterface::IsRunning)
-                || !flags.testFlag(QNetworkInterface::CanBroadcast) || flags.testFlag(QNetworkInterface::IsLoopBack))
-                continue;
-            for (const QNetworkAddressEntry &e : i.addressEntries()) {
-                const std::string broadcast = e.broadcast().toString().toStdString();
-                if (e.ip().protocol() == QAbstractSocket::IPv4Protocol && !e.broadcast().isNull()
-                    && std::find(o.peers.begin(), o.peers.end(), broadcast) == o.peers.end() && o.peers.size() < 12)
-                    o.peers.push_back(broadcast);
-            }
-        }
-        if (!m_address.isEmpty())
+        // Multicast finds the hub on a wired network. The address is for a hub multicast doesn't
+        // reach (one on Wi-Fi, most often): Lumen then announces itself to it directly.
+        if (!m_address.isEmpty()) {
             o.peers.push_back(m_address.toStdString());
-        o.qosFile = m_qosFile.toStdString();
+            o.qosFile = m_qosFile.toStdString();
+        }
         QDir().mkpath(QFileInfo(m_qosFile).absolutePath());
         std::string error;
         if (!m_bus.open(o, &error))
