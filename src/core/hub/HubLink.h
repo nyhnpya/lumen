@@ -6,6 +6,8 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QVariantList>
+#include <QVariantMap>
 
 #include <atomic>
 
@@ -29,6 +31,11 @@ class HubLink : public QObject
     Q_PROPERTY(bool connected READ connected NOTIFY statusChanged)
     Q_PROPERTY(QString error READ error NOTIFY statusChanged)
     Q_PROPERTY(int deviceCount READ deviceCount NOTIFY statusChanged)
+    // Automations, as the hub keeps them: schedules (soonest first; see scheduleMap() for the keys)
+    // and the home's place { known, latitude, longitude, timeZone, label, sunrise, sunset, dawn,
+    // dusk } with today's sun times in ms (0 when the sun doesn't do it).
+    Q_PROPERTY(QVariantList schedules READ schedules NOTIFY automationsChanged)
+    Q_PROPERTY(QVariantMap place READ place NOTIFY automationsChanged)
 
 public:
     static inline const int kDefaultDomain = 157;
@@ -59,6 +66,22 @@ public:
     // Sends a command (client is filled in). @return false if not connected or the send fails.
     bool send(hub::Command command);
 
+    QVariantList schedules() const;
+    QVariantMap place() const;
+    // Asks the hub to add or change a schedule (by id) from a map with scheduleMap()'s keys, or to
+    // remove one; the hub's Schedule topic then shows it. @return false if not connected.
+    Q_INVOKABLE bool saveSchedule(const QVariantMap &schedule);
+    Q_INVOKABLE bool removeSchedule(const QString &id);
+    // Tells the hub where the home is: for sunrise and sunset, and its clock.
+    Q_INVOKABLE bool setPlace(double latitude, double longitude, const QString &timeZone, const QString &label);
+    Q_INVOKABLE static QString newScheduleId();
+    // A schedule as QML sees it: id, name, enabled, days (bit 0 Sunday), atKind ("time", "sunrise",
+    // "sunset", "dawn", "dusk"), atMinutes, turnOn, brightness / hue / saturation / kelvin (each
+    // null when not set), fadeMs, targets (Device.id or Room.id; empty for every light),
+    // offAfterMinutes, offAtKind ("" for none), offAtMinutes, nextOn, nextOff, lastRun (ms; 0 none).
+    static QVariantMap scheduleMap(const hub::ScheduleRecord &s);
+    static hub::ScheduleRecord scheduleRecord(const QVariantMap &m);
+
 signals:
     void settingsChanged();
     void statusChanged();
@@ -66,6 +89,7 @@ signals:
     void updated(const QSet<QString> &deviceIds);
     // These devices were removed from the hub (forgotten there), not just out of reach.
     void removed(const QStringList &deviceIds);
+    void automationsChanged();
 
 private:
     void reopen();
@@ -86,6 +110,8 @@ private:
     QHash<QString, hub::RoomRecord> m_rooms;
     QHash<QString, hub::StateRecord> m_states;
     QHash<QString, hub::TargetRecord> m_targets;
+    QHash<QString, hub::ScheduleRecord> m_schedules;
+    hub::PlaceRecord m_place;
 };
 
 } // namespace lumen

@@ -81,6 +81,55 @@ struct Command
     int64_t sentAt = 0;
 };
 
+// Where the home is, with today's sun times (ms; 0 when the sun doesn't do it).
+struct PlaceRecord
+{
+    bool known = false;
+    double latitude = 0;
+    double longitude = 0;
+    std::string timeZone;    // "America/Chicago"
+    std::string label;       // "Chicago, IL"
+    int64_t sunrise = 0;
+    int64_t sunset = 0;
+    int64_t dawn = 0;
+    int64_t dusk = 0;
+};
+
+// A moment of the home's day: kind 0 time (minutes after midnight), 1 sunrise, 2 sunset, 3 dawn,
+// 4 dusk (minutes = offset).
+struct WhenRecord
+{
+    int32_t kind = 0;
+    int32_t minutes = 0;
+};
+
+// A schedule (home.idl's Schedule); the last three are the hub's.
+struct ScheduleRecord
+{
+    std::string id;
+    std::string name;
+    bool enabled = true;
+    uint8_t days = 0x7F;     // bit 0 Sunday ... bit 6 Saturday
+    WhenRecord at;
+    bool turnOn = true;
+    bool setBrightness = false;
+    float brightness = 1;
+    bool setHue = false;
+    float hue = 0;
+    bool setSaturation = false;
+    float saturation = 0;
+    bool setKelvin = false;
+    int32_t kelvin = 2700;
+    int32_t fadeMs = -1;
+    std::vector<std::string> targets;   // Device.id or Room.id; empty: every light
+    int32_t offAfterMinutes = 0;
+    bool hasOffAt = false;
+    WhenRecord offAt;
+    int64_t nextOn = 0;
+    int64_t nextOff = 0;
+    int64_t lastRun = 0;
+};
+
 // What arrived since the last take(): the newest of each, and what was disposed.
 struct Updates
 {
@@ -90,11 +139,14 @@ struct Updates
     std::vector<std::string> goneRooms;
     std::vector<StateRecord> states;
     std::vector<TargetRecord> targets;
+    std::vector<PlaceRecord> places;
+    std::vector<ScheduleRecord> schedules;
+    std::vector<std::string> goneSchedules;
 
     bool empty() const
     {
         return devices.empty() && goneDevices.empty() && rooms.empty() && goneRooms.empty() && states.empty()
-               && targets.empty();
+               && targets.empty() && places.empty() && schedules.empty() && goneSchedules.empty();
     }
 };
 
@@ -132,6 +184,10 @@ public:
 
     Updates take();
     bool send(const Command &command);
+    // Add or change a schedule (by id), or remove it; set the home's place. The hub's answer is the
+    // Schedule and Place topics.
+    bool sendSchedule(const std::string &client, const ScheduleRecord &schedule, bool remove);
+    bool sendPlace(const std::string &client, const PlaceRecord &place);
 
 private:
     struct Impl;

@@ -9,8 +9,9 @@
 // back at start (known devices, pending changes, specs).
 //
 // Topics: home_device, home_room, home_light_state, home_light_target (published by lumen-hub,
-// src/hub.c), and home_light_command (clients to the hub). DeviceSpec, PowerModel, PowerSample and
-// EnergyHour are next.
+// src/hub.c), home_place and home_schedule (src/automation.c); and from clients to the hub,
+// home_light_command, home_schedule_command and home_place_command. DeviceSpec, PowerModel,
+// PowerSample and EnergyHour are next.
 //
 // Ids: a LIFX light is "lifx-" and its serial in hex ("lifx-d073d5123456"); a LIFX group (room)
 // is "lifx-" and its UUID in hex.
@@ -167,6 +168,84 @@ module home
         long kelvin;
         long duration_ms;               // the transition; -1 for the hub's default
         long long sent_at;              // ms
+    };
+
+    // ---- Automations ------------------------------------------------------------------------
+
+    // Where the home is: for sunrise and sunset, and the home's clock (its time zone, not the hub
+    // machine's). Published by the hub with today's sun times.
+    struct Place
+    {
+        @key string<16> home_id;        // "home"
+        boolean known;
+        double latitude;                // degrees, north positive
+        double longitude;               // degrees, east positive
+        string<64> time_zone;           // IANA name: "America/Chicago"
+        string<64> label;               // for people: "Chicago, IL"
+        long long sunrise;              // today's, ms; 0 when the sun doesn't rise or set
+        long long sunset;
+        long long dawn;                 // civil
+        long long dusk;
+    };
+
+    enum WhenKind
+    {
+        WHEN_TIME,                      // minutes after the home's midnight
+        WHEN_SUNRISE,                   // minutes before (negative) or after the event
+        WHEN_SUNSET,
+        WHEN_DAWN,
+        WHEN_DUSK
+    };
+
+    struct When
+    {
+        WhenKind kind;
+        long minutes;                   // time: 0-1439; sun: -720 to 720
+    };
+
+    // A schedule: turn lights on (with a look) or off at a moment of the home's day, on chosen days;
+    // optionally off again after a while, or at a later moment, whichever comes first. The hub keeps
+    // and fires them, and publishes each with when it runs next.
+    struct Schedule
+    {
+        @key string<64> id;
+        string<64> name;
+        boolean enabled;
+        octet days;                     // bit 0 Sunday ... bit 6 Saturday
+        When at;
+        boolean turn_on;                // on with the look below, or off
+        boolean set_brightness;
+        float brightness;
+        boolean set_hue;
+        float hue;
+        boolean set_saturation;
+        float saturation;
+        boolean set_kelvin;
+        long kelvin;
+        long fade_ms;                   // -1: the hub's default fade
+        sequence<string<64>, 32> targets;   // Device.id or Room.id; empty: every light
+        long off_after_minutes;         // 0: none
+        boolean has_off_at;
+        When off_at;
+        long long next_on;              // the hub's: ms; 0 when it won't fire
+        long long next_off;             // the hub's: a turn-off it owes from the last run; 0 for none
+        long long last_run;             // the hub's: ms; 0 if never
+    };
+
+    // A client adding, changing (same id) or removing a schedule. An event, like LightCommand; the
+    // outcome is the Schedule topic.
+    struct ScheduleCommand
+    {
+        string<64> client;
+        boolean remove;
+        Schedule schedule;              // all of it to add or change; only the id to remove
+    };
+
+    // A client setting the home's place (the Lumen app sends the Mac's location and time zone).
+    struct PlaceCommand
+    {
+        string<64> client;
+        Place place;                    // the sun times are ignored
     };
 
     // ---- Energy ------------------------------------------------------------------------------

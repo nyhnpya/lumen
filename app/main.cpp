@@ -4,6 +4,7 @@
 #include "audit/Audit.h"
 #include "devices/KnownDevices.h"
 #include "hub/HubLink.h"
+#include "HomeLocation.h"
 #include "devices/LookCopier.h"
 #include "devices/RoomListModel.h"
 #include "lifx/Discovery.h"
@@ -66,7 +67,8 @@ int main(int argc, char *argv[])
                                        QStringLiteral("ms"), QStringLiteral("4000"));
     QCommandLineOption size(QStringLiteral("size"), QStringLiteral("Window size, WxH."), QStringLiteral("WxH"));
     QCommandLineOption sandbox(QStringLiteral("sandbox"), QStringLiteral("Development: keep settings and data apart from the real ones."));
-    parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size, sandbox });
+    QCommandLineOption scheduleEditor(QStringLiteral("schedule-editor"), QStringLiteral("Development: open the schedule editor with a sample."));
+    parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size, sandbox, scheduleEditor });
     parser.process(app);
 
     lumen::lifx::LanClient client;
@@ -86,6 +88,7 @@ int main(int argc, char *argv[])
     lumen::HubLink hub(true, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                                  + QStringLiteral("/hub-qos.xml"));
     manager.setHub(&hub);
+    lumen::HomeLocation homeLocation;   // for sunrise and sunset schedules, when asked
     // Lights found in earlier runs, so ones switched off at the wall still show in their rooms.
     lumen::KnownDevices known(&manager, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                                             + QStringLiteral("/devices.json"));
@@ -162,6 +165,7 @@ int main(int argc, char *argv[])
         backends->setProperty("audit", QVariant::fromValue(&audit));
         backends->setProperty("dock", QVariant::fromValue(&dock));
         backends->setProperty("hub", QVariant::fromValue(&hub));
+        backends->setProperty("location", QVariant::fromValue(&homeLocation));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

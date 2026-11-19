@@ -8,14 +8,18 @@ qt_add_library(lumen_platform STATIC
     SetupCodes.h SetupCodes.cpp
     LifxCloud.h LifxCloud.cpp
     Dock.h Dock.cpp
+    HomeLocation.h HomeLocation.cpp
 )
 
 if(APPLE AND NOT IOS)
     enable_language(OBJCXX)
-    target_sources(lumen_platform PRIVATE WifiScanner_mac.mm WifiLink_mac.mm SecretStore_mac.cpp Dock_mac.mm)
-    target_link_libraries(lumen_platform PRIVATE "-framework CoreWLAN" "-framework Foundation" "-framework Security" "-framework AppKit")
+    target_sources(lumen_platform PRIVATE WifiScanner_mac.mm WifiLink_mac.mm SecretStore_mac.cpp Dock_mac.mm
+                                          HomeLocation_mac.mm)
+    target_link_libraries(lumen_platform PRIVATE "-framework CoreWLAN" "-framework Foundation" "-framework Security" "-framework AppKit"
+                                                 "-framework CoreLocation")
 else()
-    target_sources(lumen_platform PRIVATE WifiScanner_none.cpp WifiLink_none.cpp SecretStore_none.cpp Dock_none.cpp)
+    target_sources(lumen_platform PRIVATE WifiScanner_none.cpp WifiLink_none.cpp SecretStore_none.cpp Dock_none.cpp
+                                          HomeLocation_none.cpp)
 endif()
 
 target_include_directories(lumen_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

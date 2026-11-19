@@ -3,6 +3,7 @@
 #include "databus/databus.hpp"
 #include "home.h"   // generated from home.idl by nexus-gen
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <fstream>
@@ -12,6 +13,10 @@ DATABUS_TYPE_NS(home, Room, id);
 DATABUS_TYPE_NS(home, LightState, device_id);
 DATABUS_TYPE_NS(home, LightTarget, device_id);
 DATABUS_TYPE_NS(home, LightCommand);
+DATABUS_TYPE_NS(home, Place, home_id);
+DATABUS_TYPE_NS(home, Schedule, id);
+DATABUS_TYPE_NS(home, ScheduleCommand);
+DATABUS_TYPE_NS(home, PlaceCommand);
 
 namespace lumen::hub {
 
@@ -74,6 +79,80 @@ TargetRecord toRecord(const home::LightTarget &s)
              s.kelvin, s.last_failure, s.requested_at };
 }
 
+PlaceRecord toRecord(const home::Place &s)
+{
+    return { s.known, s.latitude, s.longitude, s.time_zone, s.label, s.sunrise, s.sunset, s.dawn, s.dusk };
+}
+
+WhenRecord toRecord(const home::When &w)
+{
+    return { int32_t(w.kind), w.minutes };
+}
+
+home::When toWhen(const WhenRecord &w)
+{
+    home::When out;
+    out.kind = static_cast<home::WhenKind>(std::clamp(w.kind, 0, 4));
+    out.minutes = w.minutes;
+    return out;
+}
+
+ScheduleRecord toRecord(const home::Schedule &s)
+{
+    ScheduleRecord r;
+    r.id = s.id;
+    r.name = s.name;
+    r.enabled = s.enabled;
+    r.days = s.days;
+    r.at = toRecord(s.at);
+    r.turnOn = s.turn_on;
+    r.setBrightness = s.set_brightness;
+    r.brightness = s.brightness;
+    r.setHue = s.set_hue;
+    r.hue = s.hue;
+    r.setSaturation = s.set_saturation;
+    r.saturation = s.saturation;
+    r.setKelvin = s.set_kelvin;
+    r.kelvin = s.kelvin;
+    r.fadeMs = s.fade_ms;
+    for (int32_t i = 0; i < s.targets.length; ++i)
+        r.targets.emplace_back(s.targets[i]);
+    r.offAfterMinutes = s.off_after_minutes;
+    r.hasOffAt = s.has_off_at;
+    r.offAt = toRecord(s.off_at);
+    r.nextOn = s.next_on;
+    r.nextOff = s.next_off;
+    r.lastRun = s.last_run;
+    return r;
+}
+
+home::Schedule toSample(const ScheduleRecord &r)
+{
+    home::Schedule s;
+    copyText(s.id, r.id);
+    copyText(s.name, r.name);
+    s.enabled = r.enabled;
+    s.days = r.days;
+    s.at = toWhen(r.at);
+    s.turn_on = r.turnOn;
+    s.set_brightness = r.setBrightness;
+    s.brightness = r.brightness;
+    s.set_hue = r.setHue;
+    s.hue = r.hue;
+    s.set_saturation = r.setSaturation;
+    s.saturation = r.saturation;
+    s.set_kelvin = r.setKelvin;
+    s.kelvin = r.kelvin;
+    s.fade_ms = r.fadeMs;
+    s.targets.length = int32_t(std::min<size_t>(r.targets.size(), 32));
+    for (int32_t i = 0; i < s.targets.length; ++i)
+        copyText(s.targets.data[i], r.targets[size_t(i)]);
+    s.off_after_minutes = r.offAfterMinutes;
+    s.has_off_at = r.hasOffAt;
+    s.off_at = toWhen(r.offAt);
+    return s;
+}
+
 } // namespace
 
 struct Bus::Impl
@@ -84,6 +163,10 @@ struct Bus::Impl
         , states(databus::observer, "home_light_state", databus::intent::state, where)
         , targets(databus::observer, "home_light_target", databus::intent::state, where)
         , commands(databus::writer, "home_light_command", databus::intent::event, where)
+        , places(databus::observer, "home_place", databus::intent::state, where)
+        , schedules(databus::observer, "home_schedule", databus::intent::state, where)
+        , scheduleCommands(databus::writer, "home_schedule_command", databus::intent::event, where)
+        , placeCommands(databus::writer, "home_place_command", databus::intent::event, where)
     {
     }
 
@@ -92,6 +175,10 @@ struct Bus::Impl
     databus::topic<home::LightState> states;
     databus::topic<home::LightTarget> targets;
     databus::topic<home::LightCommand> commands;
+    databus::topic<home::Place> places;
+    databus::topic<home::Schedule> schedules;
+    databus::topic<home::ScheduleCommand> scheduleCommands;
+    databus::topic<home::PlaceCommand> placeCommands;
     std::atomic<int32_t> hubReaders{ 0 };
 };
 
@@ -138,6 +225,8 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->rooms);
     stored(m->states);
     stored(m->targets);
+    stored(m->places);
+    stored(m->schedules);
 
     // The hub is the one reader of commands: while one is matched, the hub is there.
     Impl *impl = m.get();
@@ -150,7 +239,11 @@ bool Bus::open(const Options &o, std::string *error)
     for (const auto &[name, s] : { std::pair{ "home_device", m->devices.join() }, std::pair{ "home_room", m->rooms.join() },
                                    std::pair{ "home_light_state", m->states.join() },
                                    std::pair{ "home_light_target", m->targets.join() },
-                                   std::pair{ "home_light_command", m->commands.join() } }) {
+                                   std::pair{ "home_light_command", m->commands.join() },
+                                   std::pair{ "home_place", m->places.join() },
+                                   std::pair{ "home_schedule", m->schedules.join() },
+                                   std::pair{ "home_schedule_command", m->scheduleCommands.join() },
+                                   std::pair{ "home_place_command", m->placeCommands.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
             close();
@@ -206,6 +299,16 @@ Updates Bus::take()
         if (!row.is_disposed() && row.data().device_id[0] != '\0')
             u.targets.push_back(toRecord(row.data()));
     }
+    for (const auto &row : m->places.updates()) {
+        if (!row.is_disposed() && row.data().home_id[0] != '\0')
+            u.places.push_back(toRecord(row.data()));
+    }
+    for (const auto &row : m->schedules.updates()) {
+        if (row.is_disposed())
+            u.goneSchedules.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.schedules.push_back(toRecord(row.data()));
+    }
     return u;
 }
 
@@ -230,6 +333,32 @@ bool Bus::send(const Command &c)
     s.duration_ms = c.durationMs;
     s.sent_at = c.sentAt;
     return m->commands.put(s).ok();
+}
+
+bool Bus::sendSchedule(const std::string &client, const ScheduleRecord &schedule, bool remove)
+{
+    if (!m)
+        return false;
+    home::ScheduleCommand c;
+    copyText(c.client, client);
+    c.remove = remove;
+    c.schedule = toSample(schedule);
+    return m->scheduleCommands.put(c).ok();
+}
+
+bool Bus::sendPlace(const std::string &client, const PlaceRecord &place)
+{
+    if (!m)
+        return false;
+    home::PlaceCommand c;
+    copyText(c.client, client);
+    copyText(c.place.home_id, "home");
+    c.place.known = true;
+    c.place.latitude = place.latitude;
+    c.place.longitude = place.longitude;
+    copyText(c.place.time_zone, place.timeZone);
+    copyText(c.place.label, place.label);
+    return m->placeCommands.put(c).ok();
 }
 
 } // namespace lumen::hub

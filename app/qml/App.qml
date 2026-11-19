@@ -18,7 +18,8 @@ QtObject {
     property var cloud       // LifxCloud: the LIFX account's lights and scenes
     property var audit       // Audit: fleet health findings
     property var dock        // Dock: whether Lumen shows in the macOS Dock or runs from the menu bar
-    property var hub         // HubLink: Lumen Hub over Nexus DDS (domain, address, status)
+    property var hub         // HubLink: Lumen Hub over Nexus DDS (domain, address, status, automations)
+    property var location    // HomeLocation: where home is, for sunrise and sunset schedules
 
     // How a device is connected, from the gateway; "" when unknown.
     function network(d) { return gateway ? (gateway.revision, gateway.describe(d.address, d.serial)) : "" }

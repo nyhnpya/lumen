@@ -9,6 +9,7 @@
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
 
+#include <QDateTime>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
@@ -81,6 +82,31 @@ void TestHub::throughTheHub()
     QTRY_VERIFY_WITH_TIMEOUT(std::abs(int(bulb.state().color.brightness) - 16384) < 700, 10000);
     QTRY_VERIFY_WITH_TIMEOUT(!d->colorPending() && std::abs(d->brightness() - 0.25) < 0.01, 10000);
     QVERIFY(d->lastFailure().isEmpty());
+
+    // Automations: the home's place, then a schedule; the hub keeps them and publishes when it
+    // runs next.
+    QVERIFY(link.setPlace(41.8781, -87.6298, QStringLiteral("America/Chicago"), QStringLiteral("Chicago, IL")));
+    QTRY_VERIFY_WITH_TIMEOUT(link.place().value(QStringLiteral("known")).toBool(), 10000);
+    QVERIFY(link.place().value(QStringLiteral("sunset")).toDouble() > 0);
+    const QString id = HubLink::newScheduleId();
+    QVERIFY(link.saveSchedule({ { QStringLiteral("id"), id },
+                                { QStringLiteral("name"), QStringLiteral("Evening") },
+                                { QStringLiteral("days"), 0x7F },
+                                { QStringLiteral("atKind"), QStringLiteral("sunset") },
+                                { QStringLiteral("atMinutes"), -20 },
+                                { QStringLiteral("turnOn"), true },
+                                { QStringLiteral("brightness"), 0.4 },
+                                { QStringLiteral("targets"), QStringList{ QStringLiteral("lifx-") + QString::fromLatin1(QByteArray(16, '\x11').toHex()) } },
+                                { QStringLiteral("offAfterMinutes"), 240 } }));
+    QTRY_VERIFY_WITH_TIMEOUT(link.schedules().size() == 1, 10000);
+    const QVariantMap saved = link.schedules().first().toMap();
+    QCOMPARE(saved.value(QStringLiteral("name")).toString(), QStringLiteral("Evening"));
+    QCOMPARE(saved.value(QStringLiteral("atKind")).toString(), QStringLiteral("sunset"));
+    QCOMPARE(saved.value(QStringLiteral("offAfterMinutes")).toInt(), 240);
+    const double nextOn = saved.value(QStringLiteral("nextOn")).toDouble();
+    QVERIFY(nextOn > QDateTime::currentMSecsSinceEpoch() && nextOn < QDateTime::currentMSecsSinceEpoch() + 26.0 * 3600000);
+    QVERIFY(link.removeSchedule(id));
+    QTRY_VERIFY_WITH_TIMEOUT(link.schedules().isEmpty(), 10000);
 
     // The hub goes: Lumen goes back to the lights directly.
     hubProcess.terminate();

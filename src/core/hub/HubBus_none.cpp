@@ -46,4 +46,14 @@ bool Bus::send(const Command &)
     return false;
 }
 
+bool Bus::sendSchedule(const std::string &, const ScheduleRecord &, bool)
+{
+    return false;
+}
+
+bool Bus::sendPlace(const std::string &, const PlaceRecord &)
+{
+    return false;
+}
+
 } // namespace lumen::hub

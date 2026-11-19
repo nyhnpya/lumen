@@ -29,6 +29,9 @@ qt_add_qml_module(lumen
         qml/AmbientLayer.qml
         qml/Rail.qml
         qml/HomeView.qml
+        qml/AutomationsView.qml
+        qml/ScheduleEditor.qml
+        qml/MomentPicker.qml
         qml/OnNowStrip.qml
         qml/RoomTile.qml
         qml/RoomBand.qml

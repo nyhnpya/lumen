@@ -5,6 +5,9 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QSysInfo>
+#include <QUuid>
+
+#include <algorithm>
 
 namespace lumen {
 
@@ -96,6 +99,8 @@ void HubLink::reopen()
     m_rooms.clear();
     m_states.clear();
     m_targets.clear();
+    m_schedules.clear();
+    m_place = {};
     m_present = false;
     m_error.clear();
 
@@ -161,6 +166,14 @@ void HubLink::drain()
         gone << text(id);
     }
 
+    bool automations = !u.places.empty() || !u.schedules.empty() || !u.goneSchedules.empty();
+    for (const hub::PlaceRecord &p : u.places)
+        m_place = p;
+    for (const hub::ScheduleRecord &s : u.schedules)
+        m_schedules.insert(text(s.id), s);
+    for (const std::string &id : u.goneSchedules)
+        m_schedules.remove(text(id));
+
     const bool present = m_bus.hubPresent();
     const bool statusMoved = present != m_present || !u.devices.empty() || !gone.isEmpty();
     m_present = present;
@@ -170,6 +183,8 @@ void HubLink::drain()
         emit removed(gone);
     if (statusMoved)
         emit statusChanged();
+    if (automations)
+        emit automationsChanged();
 }
 
 const hub::RoomRecord *HubLink::room(const QString &id) const
@@ -197,6 +212,144 @@ bool HubLink::send(hub::Command command)
     command.client = ("Lumen on " + QSysInfo::machineHostName()).toStdString();
     command.sentAt = QDateTime::currentMSecsSinceEpoch();
     return m_bus.send(command);
+}
+
+// ---- Automations --------------------------------------------------------------------------------
+
+namespace {
+const char *const kKinds[] = { "time", "sunrise", "sunset", "dawn", "dusk" };
+
+QString kindName(int32_t kind)
+{
+    return QString::fromLatin1(kKinds[std::clamp(kind, 0, 4)]);
+}
+
+int32_t kindOf(const QString &name)
+{
+    for (int32_t i = 0; i < 5; ++i) {
+        if (name == QLatin1String(kKinds[i]))
+            return i;
+    }
+    return 0;
+}
+} // namespace
+
+QVariantMap HubLink::scheduleMap(const hub::ScheduleRecord &s)
+{
+    QStringList targets;
+    for (const std::string &t : s.targets)
+        targets << text(t);
+    return {
+        { QStringLiteral("id"), text(s.id) },
+        { QStringLiteral("name"), text(s.name) },
+        { QStringLiteral("enabled"), s.enabled },
+        { QStringLiteral("days"), int(s.days) },
+        { QStringLiteral("atKind"), kindName(s.at.kind) },
+        { QStringLiteral("atMinutes"), s.at.minutes },
+        { QStringLiteral("turnOn"), s.turnOn },
+        { QStringLiteral("brightness"), s.setBrightness ? QVariant(double(s.brightness)) : QVariant() },
+        { QStringLiteral("hue"), s.setHue ? QVariant(double(s.hue)) : QVariant() },
+        { QStringLiteral("saturation"), s.setSaturation ? QVariant(double(s.saturation)) : QVariant() },
+        { QStringLiteral("kelvin"), s.setKelvin ? QVariant(s.kelvin) : QVariant() },
+        { QStringLiteral("fadeMs"), s.fadeMs },
+        { QStringLiteral("targets"), targets },
+        { QStringLiteral("offAfterMinutes"), s.offAfterMinutes },
+        { QStringLiteral("offAtKind"), s.hasOffAt ? kindName(s.offAt.kind) : QString() },
+        { QStringLiteral("offAtMinutes"), s.offAt.minutes },
+        { QStringLiteral("nextOn"), double(s.nextOn) },
+        { QStringLiteral("nextOff"), double(s.nextOff) },
+        { QStringLiteral("lastRun"), double(s.lastRun) },
+    };
+}
+
+hub::ScheduleRecord HubLink::scheduleRecord(const QVariantMap &m)
+{
+    const auto set = [&m](const char *key) { return m.contains(QLatin1String(key)) && !m.value(QLatin1String(key)).isNull(); };
+    hub::ScheduleRecord s;
+    s.id = m.value(QStringLiteral("id")).toString().toStdString();
+    s.name = m.value(QStringLiteral("name")).toString().left(64).toStdString();
+    s.enabled = m.value(QStringLiteral("enabled"), true).toBool();
+    s.days = uint8_t(m.value(QStringLiteral("days"), 0x7F).toInt() & 0x7F);
+    s.at = { kindOf(m.value(QStringLiteral("atKind")).toString()), m.value(QStringLiteral("atMinutes")).toInt() };
+    s.turnOn = m.value(QStringLiteral("turnOn"), true).toBool();
+    s.setBrightness = set("brightness");
+    s.brightness = m.value(QStringLiteral("brightness")).toFloat();
+    s.setHue = set("hue");
+    s.hue = m.value(QStringLiteral("hue")).toFloat();
+    s.setSaturation = set("saturation");
+    s.saturation = m.value(QStringLiteral("saturation")).toFloat();
+    s.setKelvin = set("kelvin");
+    s.kelvin = m.value(QStringLiteral("kelvin")).toInt();
+    s.fadeMs = m.value(QStringLiteral("fadeMs"), -1).toInt();
+    for (const QVariant &t : m.value(QStringLiteral("targets")).toList())
+        s.targets.push_back(t.toString().toStdString());
+    s.offAfterMinutes = m.value(QStringLiteral("offAfterMinutes")).toInt();
+    const QString offKind = m.value(QStringLiteral("offAtKind")).toString();
+    s.hasOffAt = !offKind.isEmpty();
+    s.offAt = { kindOf(offKind), m.value(QStringLiteral("offAtMinutes")).toInt() };
+    return s;
+}
+
+QVariantList HubLink::schedules() const
+{
+    QList<const hub::ScheduleRecord *> list;
+    for (const hub::ScheduleRecord &s : m_schedules)
+        list << &s;
+    // Soonest first; ones that won't run (disabled, no days) after, by name.
+    std::sort(list.begin(), list.end(), [](const hub::ScheduleRecord *a, const hub::ScheduleRecord *b) {
+        if ((a->nextOn == 0) != (b->nextOn == 0))
+            return a->nextOn != 0;
+        if (a->nextOn != b->nextOn)
+            return a->nextOn < b->nextOn;
+        return QString::compare(text(a->name), text(b->name), Qt::CaseInsensitive) < 0;
+    });
+    QVariantList out;
+    for (const hub::ScheduleRecord *s : list)
+        out << scheduleMap(*s);
+    return out;
+}
+
+QVariantMap HubLink::place() const
+{
+    return {
+        { QStringLiteral("known"), m_place.known },
+        { QStringLiteral("latitude"), m_place.latitude },
+        { QStringLiteral("longitude"), m_place.longitude },
+        { QStringLiteral("timeZone"), text(m_place.timeZone) },
+        { QStringLiteral("label"), text(m_place.label) },
+        { QStringLiteral("sunrise"), double(m_place.sunrise) },
+        { QStringLiteral("sunset"), double(m_place.sunset) },
+        { QStringLiteral("dawn"), double(m_place.dawn) },
+        { QStringLiteral("dusk"), double(m_place.dusk) },
+    };
+}
+
+bool HubLink::saveSchedule(const QVariantMap &schedule)
+{
+    return m_present && m_bus.sendSchedule(("Lumen on " + QSysInfo::machineHostName()).toStdString(), scheduleRecord(schedule), false);
+}
+
+bool HubLink::removeSchedule(const QString &id)
+{
+    hub::ScheduleRecord s;
+    s.id = id.toStdString();
+    return m_present && m_bus.sendSchedule(("Lumen on " + QSysInfo::machineHostName()).toStdString(), s, true);
+}
+
+bool HubLink::setPlace(double latitude, double longitude, const QString &timeZone, const QString &label)
+{
+    hub::PlaceRecord p;
+    p.known = true;
+    p.latitude = latitude;
+    p.longitude = longitude;
+    p.timeZone = timeZone.toStdString();
+    p.label = label.left(64).toStdString();
+    return m_present && m_bus.sendPlace(("Lumen on " + QSysInfo::machineHostName()).toStdString(), p);
+}
+
+QString HubLink::newScheduleId()
+{
+    return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
 
 } // namespace lumen
