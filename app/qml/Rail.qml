@@ -86,13 +86,15 @@ Rectangle {
         }
     }
 
-    // LAN status: green once anything has answered.
+    // How Lumen reaches the lights: HUB through Lumen Hub over DDS, LAN directly. Green once
+    // anything has answered.
     Column {
         visible: !rail.narrow
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
         Row {
+            id: link
             spacing: 4
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
@@ -100,11 +102,17 @@ Rectangle {
                 color: App.rooms.deviceCount > App.rooms.offlineCount ? Theme.ok : Theme.faint
             }
             Text {
-                text: "LAN"
-                color: Theme.muted
+                text: App.manager.viaHub ? "HUB" : "LAN"
+                color: App.manager.viaHub ? Theme.accent : Theme.muted
                 font.family: Theme.fontMono
                 font.pixelSize: 10
             }
+            HoverHandler { id: linkHover }
+            ToolTip.visible: linkHover.hovered
+            ToolTip.delay: 400
+            ToolTip.text: App.manager.viaHub ? "Through Lumen Hub over DDS (domain " + App.hub.domain + ")"
+                                             : "Directly to the lights on the local network"
+            Accessible.name: ToolTip.text
         }
     }
 }
