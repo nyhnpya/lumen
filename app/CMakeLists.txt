@@ -71,12 +71,17 @@ if(APPLE)
     set_source_files_properties(icon/lumen.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 endif()
 
+# The build number: 0 for development builds; release packages pass the counter in
+# tools/build_number.macos (tools/package-mac.sh), so each installer can be told apart.
+set(LUMEN_BUILD 0 CACHE STRING "Release build number (tools/build_number.macos)")
+target_compile_definitions(lumen PRIVATE LUMEN_VERSION="${PROJECT_VERSION}" LUMEN_BUILD=${LUMEN_BUILD})
+
 set_target_properties(lumen PROPERTIES
     OUTPUT_NAME Lumen
     MACOSX_BUNDLE TRUE
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in
     MACOSX_BUNDLE_GUI_IDENTIFIER com.federateddesigns.lumen
-    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+    MACOSX_BUNDLE_BUNDLE_VERSION ${LUMEN_BUILD}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
     WIN32_EXECUTABLE TRUE
 )

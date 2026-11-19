@@ -33,6 +33,8 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("Lumen"));
     QGuiApplication::setOrganizationName(QStringLiteral("Federated Designs"));
+    // "0.1.0 (build 3)"; a development build is build 0.
+    QGuiApplication::setApplicationVersion(QStringLiteral(LUMEN_VERSION " (build %1)").arg(LUMEN_BUILD));
     QGuiApplication::setOrganizationDomain(QStringLiteral("federateddesigns.com"));
     // macOS takes the Dock icon from the bundle's lumen.icns; elsewhere windows use this.
     QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/lumen/lumen.png")));

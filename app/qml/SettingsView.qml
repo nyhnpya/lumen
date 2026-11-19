@@ -55,6 +55,14 @@ Flickable {
                     font.weight: Font.DemiBold
                     font.letterSpacing: -0.8
                 }
+                // Which build this is, so a new installer can be told from the last one.
+                Text {
+                    text: "Lumen " + Qt.application.version
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                    font.features: { "tnum": 1 }
+                }
             }
             LumenButton {
                 Layout.alignment: Qt.AlignBottom
@@ -213,7 +221,7 @@ Flickable {
                         LumenField {
                             Layout.fillWidth: true
                             text: App.hub.address
-                            placeholderText: "e.g. 192.168.1.111 (needed on most Wi-Fi)"
+                            placeholderText: "Optional: found by itself on your network"
                             onEditingFinished: App.hub.address = text
                             Accessible.name: "Lumen Hub address"
                         }
@@ -222,8 +230,8 @@ Flickable {
                         Layout.fillWidth: true
                         visible: App.hub.enabled
                         wrapMode: Text.Wrap
-                        text: "Most Wi-Fi doesn't carry the multicast DDS uses to find things, so give the hub's address "
-                              + "and Lumen will reach it directly."
+                        text: "Lumen finds the hub by itself on your network. Give its address only if it's somewhere "
+                              + "Lumen can't see, such as another subnet or over a VPN."
                         color: Theme.faint
                         font.family: Theme.fontBody
                         font.pixelSize: Theme.sizeMeta

@@ -25,8 +25,9 @@ void copyText(char (&to)[N], const std::string &from)
     std::snprintf(to, N, "%s", from.c_str());
 }
 
-// The participant QoS that names the peers: this host and the multicast group as well, so a hub on
-// this machine or on a network that does carry multicast is still found.
+// The participant QoS that names where Lumen announces itself: this host, the multicast group (for
+// networks that carry it), the local network's broadcast address (which home Wi-Fi carries when
+// it drops DDS multicast, so the hub is found with nothing to set up), and any hub address given.
 bool writeQos(const std::string &path, const std::vector<std::string> &peers)
 {
     std::ofstream out(path, std::ios::trunc);
@@ -38,7 +39,8 @@ bool writeQos(const std::string &path, const std::vector<std::string> &peers)
            "        <discovery>\n"
            "          <initial_peers>\n"
            "            <peer><address>127.0.0.1</address></peer>\n"
-           "            <peer><address>239.255.0.1</address></peer>\n";
+           "            <peer><address>239.255.0.1</address></peer>\n"
+           "            <peer><address>255.255.255.255</address></peer>\n";
     for (const std::string &peer : peers)
         out << "            <peer><address>" << peer << "</address></peer>\n";
     out << "          </initial_peers>\n"
@@ -116,9 +118,9 @@ bool Bus::open(const Options &o, std::string *error)
 
     // The first topic to join creates the participant, with the participant QoS from its profile:
     // that's where the peers go. Endpoints have no section in the profile, so their QoS stays the
-    // code's below.
-    if (!o.peers.empty()) {
-        if (o.qosFile.empty() || !writeQos(o.qosFile, o.peers) || !m->devices.load_config(o.qosFile.c_str(), kProfile).ok()) {
+    // code's below. Without a file, Nexus's default: multicast only.
+    if (!o.qosFile.empty()) {
+        if (!writeQos(o.qosFile, o.peers) || !m->devices.load_config(o.qosFile.c_str(), kProfile).ok()) {
             *error = "can't write the hub's peer list to " + o.qosFile;
             m.reset();
             return false;

@@ -21,12 +21,16 @@ PKG_ID=$(identity Installer)
 [[ -n $APP_ID && -n $PKG_ID ]] || { echo "Developer ID Application and Installer certificates are needed." >&2; exit 1; }
 
 VERSION=$(sed -n 's/^project(Lumen VERSION \([0-9.]*\).*/\1/p' $ROOT/CMakeLists.txt)
-echo "Lumen $VERSION, signed as $APP_ID"
+# Every installer carries its build number. Bump tools/build_number.macos and commit it before
+# packaging a release; the number goes into the package's name and the app's CFBundleVersion.
+BUILD_NUMBER=$(tr -d '[:space:]' < $ROOT/tools/build_number.macos)
+[[ $BUILD_NUMBER == <-> ]] || { echo "tools/build_number.macos doesn't hold a number." >&2; exit 1; }
+echo "Lumen $VERSION build $BUILD_NUMBER, signed as $APP_ID"
 
 # Release build.
 export PATH=$HOME/Qt/Tools/Ninja:$PATH
 cmake -S $ROOT -B $BUILD -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$QT \
-      -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_MACOS >/dev/null
+      -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_MACOS -DLUMEN_BUILD=$BUILD_NUMBER >/dev/null
 cmake --build $BUILD --target Lumen
 
 # Copy the app, bundle Qt into it, and sign everything inside with the hardened runtime.
@@ -88,9 +92,9 @@ for c in components:
 with open(sys.argv[1], 'wb') as f:
     plistlib.dump(components, f)
 EOF
-PKG=$OUT/Lumen-$VERSION.pkg
+PKG=$OUT/Lumen-$VERSION-build$BUILD_NUMBER.pkg
 pkgbuild --root $STAGE --component-plist $COMPONENTS --identifier com.federateddesigns.lumen.pkg \
-         --version $VERSION --install-location /Applications $BUILD/Lumen-component.pkg
+         --version $VERSION.$BUILD_NUMBER --install-location /Applications $BUILD/Lumen-component.pkg
 productbuild --package $BUILD/Lumen-component.pkg --sign "$PKG_ID" --timestamp $PKG
 rm $BUILD/Lumen-component.pkg
 

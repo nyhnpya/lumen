@@ -105,10 +105,10 @@ public:
     {
         int32_t domain = 157;
         std::string participant = "lumen";
-        // Hosts to announce to, for networks that drop DDS discovery multicast (most Wi-Fi). Empty:
-        // multicast only. Otherwise the list, plus this host and the multicast group.
+        // More hosts to announce to: a hub on another subnet, or over a VPN.
         std::vector<std::string> peers;
-        // Where to write the participant QoS that carries the peers (Nexus reads QoS from a file).
+        // Where to write the participant QoS with the announce list: this host, the multicast group,
+        // the broadcast address and `peers` (Nexus reads QoS from a file). Empty: multicast only.
         std::string qosFile;
     };
 
