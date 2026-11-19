@@ -105,10 +105,11 @@ public:
     {
         int32_t domain = 157;
         std::string participant = "lumen";
-        // More hosts to announce to: a hub on another subnet, or over a VPN.
+        // More addresses to announce to: each local network's broadcast address, and a hub on
+        // another subnet or over a VPN.
         std::vector<std::string> peers;
-        // Where to write the participant QoS with the announce list: this host, the multicast group,
-        // the broadcast address and `peers` (Nexus reads QoS from a file). Empty: multicast only.
+        // Where to write the participant QoS with the announce list: this host, the multicast group
+        // and `peers` (Nexus reads QoS from a file). Empty: multicast only.
         std::string qosFile;
     };
 
