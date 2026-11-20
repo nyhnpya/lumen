@@ -342,6 +342,7 @@ Popup {
                     value: Math.floor((editor.s.offAfterMinutes || 240) / 60)
                     from: 0
                     to: 167
+                    live: true
                     onEdited: v => editor.set("offAfterMinutes", Math.max(1, v * 60 + (editor.s.offAfterMinutes % 60)))
                     Accessible.name: "Hours"
                 }
@@ -352,6 +353,7 @@ Popup {
                     from: 0
                     to: 59
                     step: 5
+                    live: true
                     onEdited: v => editor.set("offAfterMinutes", Math.max(1, Math.floor(editor.s.offAfterMinutes / 60) * 60 + v))
                     Accessible.name: "Minutes"
                 }

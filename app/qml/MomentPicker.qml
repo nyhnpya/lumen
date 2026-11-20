@@ -14,7 +14,10 @@ ColumnLayout {
 
     readonly property bool isTime: kind === "time"
     readonly property int offset: Math.abs(minutes)
-    readonly property bool before: minutes < 0
+    // Before or after the sun. Kept apart from `minutes` because at 0 the two are the same number,
+    // and a choice made before the offset is typed has to stick.
+    property bool before: minutes < 0
+    onMinutesChanged: if (minutes !== 0) before = minutes < 0
 
     spacing: 8
 
@@ -43,6 +46,7 @@ ColumnLayout {
             value: Math.floor(picker.minutes / 60)
             from: 0
             to: 23
+            live: true
             onEdited: v => picker.picked("time", v * 60 + picker.minutes % 60)
             Accessible.name: "Hour"
         }
@@ -52,6 +56,7 @@ ColumnLayout {
             from: 0
             to: 59
             step: 5
+            live: true
             onEdited: v => picker.picked("time", Math.floor(picker.minutes / 60) * 60 + v)
             Accessible.name: "Minute"
         }
@@ -72,6 +77,7 @@ ColumnLayout {
             from: 0
             to: 720
             step: 5
+            live: true
             onEdited: v => picker.picked(picker.kind, picker.before ? -v : v)
             Accessible.name: "Minutes before or after"
         }
@@ -79,12 +85,12 @@ ColumnLayout {
         Chip {
             text: "before"
             selected: picker.before
-            onClicked: picker.picked(picker.kind, -picker.offset)
+            onClicked: { picker.before = true; picker.picked(picker.kind, -picker.offset) }
         }
         Chip {
             text: "after"
             selected: !picker.before
-            onClicked: picker.picked(picker.kind, picker.offset)
+            onClicked: { picker.before = false; picker.picked(picker.kind, picker.offset) }
         }
     }
 }

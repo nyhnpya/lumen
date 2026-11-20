@@ -11,6 +11,7 @@ FocusScope {
     property int from: 0
     property int to: 100
     property int step: 1
+    property bool live: false       // report while typing, not only on Enter or focus out
     signal edited(int value)
 
     implicitWidth: 156
@@ -46,6 +47,15 @@ FocusScope {
         validator: IntValidator { bottom: Math.min(0, field.from); top: field.to }
         focus: true
         onEditingFinished: field.commit(Number(text))
+        // Live: each keystroke that makes a whole number reports it, so what shows is what's kept
+        // even if nothing commits it (a click on a button that takes no focus, say).
+        onTextEdited: {
+            if (field.live && acceptableInput && text !== "") {
+                const v = Math.max(field.from, Math.min(field.to, Number(text)))
+                if (v !== field.value)
+                    field.edited(v)
+            }
+        }
         Keys.onUpPressed: field.commit(field.value + field.step)
         Keys.onDownPressed: field.commit(field.value - field.step)
         // Keep showing the stored value unless the user is mid-edit.
