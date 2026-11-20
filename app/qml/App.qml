@@ -60,4 +60,43 @@ QtObject {
                                                           : r.onCount + " of " + r.count + " on"
         return on + " · " + Math.round(r.brightness * 100) + "%" + missing
     }
+
+    // ---- Schedules -------------------------------------------------------------------------------
+
+    // Whether a schedule acts on a room: it names the room ("lifx-" and the group id), one of the
+    // room's lights ("lifx-" and the serial), or nothing at all (every light).
+    function scheduleTouchesRoom(s, room) {
+        if (s.targets.length === 0)
+            return room.assigned
+        if (s.targets.includes("lifx-" + room.groupId))
+            return true
+        return room.devices.some(d => s.targets.includes("lifx-" + d.serial.replace(/:/g, "")))
+    }
+
+    // The next thing an enabled schedule will do to a room after `now` (ms), as
+    // { at, on, name } or null.
+    function nextForRoom(room, now) {
+        let next = null
+        for (const s of (hub ? hub.schedules : [])) {
+            if (!s.enabled || !scheduleTouchesRoom(s, room))
+                continue
+            // nextOn is the run (on, or off for a schedule that turns lights off); nextOff the
+            // turn-off that follows an on.
+            const events = [{ at: s.nextOn, on: s.turnOn }, { at: s.nextOff, on: false }]
+            for (const e of events) {
+                if (e.at > now && (!next || e.at < next.at))
+                    next = { at: e.at, on: e.on, name: s.name || "A schedule" }
+            }
+        }
+        return next
+    }
+
+    // "today", "tomorrow" or the weekday, and the time: "tomorrow 6:52 AM".
+    function whenWords(ms, now) {
+        const d = new Date(ms), t = new Date(now)
+        const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate())
+                                 - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / 86400000)
+        const day = days === 0 ? "today" : days === 1 ? "tomorrow" : Qt.formatDate(d, "dddd")
+        return day + " " + Qt.formatTime(d, Qt.locale().timeFormat(Locale.ShortFormat))
+    }
 }

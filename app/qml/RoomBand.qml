@@ -50,6 +50,35 @@ Item {
         anchors.margins: 16
         spacing: 12
 
+        // What a schedule on Lumen Hub does to this room next.
+        RowLayout {
+            id: nextRow
+            // Re-read each half minute, so a run that has passed gives way to the one after it.
+            property real now: Date.now()
+            readonly property var next: (App.hub.schedules, App.nextForRoom(band.room, now))
+            Timer { interval: 30000; running: true; repeat: true; onTriggered: nextRow.now = Date.now() }
+
+            visible: next !== null
+            Layout.fillWidth: true
+            spacing: 8
+            Icon {
+                size: 15
+                path: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0"
+                color: Theme.accent
+            }
+            Text {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: nextRow.next ? "Next: " + (nextRow.next.on ? "on " : "off ") + App.whenWords(nextRow.next.at, nextRow.now)
+                                     + " · " + nextRow.next.name
+                                   : ""
+                color: Theme.muted
+                font.family: Theme.fontBody
+                font.pixelSize: Theme.sizeSmall
+                font.features: { "tnum": 1 }
+            }
+        }
+
         Text {
             visible: !band.room.assigned
             Layout.fillWidth: true

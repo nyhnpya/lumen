@@ -320,6 +320,7 @@ Flickable {
             delegate: Rectangle {
                 id: row
                 required property var modelData
+                property bool confirming: false
                 Layout.fillWidth: true
                 implicitHeight: rowLayout.implicitHeight + 32
                 radius: Theme.radiusMd
@@ -378,7 +379,52 @@ Flickable {
                             font.features: { "tnum": 1 }
                         }
                     }
+                    // Delete, asked in place: the trash first, then Delete or Keep.
+                    AbstractButton {
+                        id: trash
+                        visible: !row.confirming
+                        implicitWidth: 32
+                        implicitHeight: 32
+                        hoverEnabled: true
+                        onClicked: row.confirming = true
+                        Accessible.name: "Delete " + (row.modelData.name || "schedule")
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Delete"
+                        ToolTip.delay: 600
+                        background: Rectangle {
+                            radius: width / 2
+                            color: trash.hovered ? Theme.line : "transparent"
+                        }
+                        contentItem: Item {
+                            Icon {
+                                anchors.centerIn: parent
+                                size: 17
+                                path: "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"
+                                color: trash.hovered ? Theme.crit : Theme.muted
+                            }
+                        }
+                    }
+                    Text {
+                        visible: row.confirming
+                        text: "Delete?"
+                        color: Theme.text
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+                    LumenButton {
+                        visible: row.confirming
+                        kind: "danger"
+                        text: "Delete"
+                        onClicked: { row.confirming = false; App.hub.removeSchedule(row.modelData.id) }
+                    }
+                    LumenButton {
+                        visible: row.confirming
+                        kind: "ghost"
+                        text: "Keep"
+                        onClicked: row.confirming = false
+                    }
                     GlowSwitch {
+                        visible: !row.confirming
                         checked: row.modelData.enabled
                         onClicked: {
                             const s = Object.assign({}, row.modelData)
