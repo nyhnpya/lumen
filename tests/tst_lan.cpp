@@ -353,46 +353,40 @@ private slots:
         QCOMPARE(list.count(), 2);
     }
 
-    void scenesCaptureAndApply()
+    // Scenes come from Lumen Hub (tst_hub captures them there); applying them is Lumen's, over the LAN
+    // here: each light ends up as the scene says, and progress adds up.
+    void scenesApplyAndReportProgress()
     {
         Rig rig(3);   // Bulb 1, 3 in Kitchen; Bulb 2 in Office
-        rig.bulbs[0]->state().color = { 21845, 65535, 40000, 3500 };   // green
-        rig.bulbs[1]->state().powered = false;
-        RoomListModel rooms(&rig.manager);
         rig.discovery.start();
         QTRY_COMPARE(rig.manager.devices().size(), 3);
         QTRY_VERIFY([&] {
             const QList<Device *> all = rig.manager.devices();   // one copy: begin and end must match
             return std::all_of(all.begin(), all.end(), [](Device *d) { return !d->label().isEmpty() && !d->roomKey().isEmpty(); });
         }());
-        QTRY_COMPARE(rooms.count(), 2);
 
-        QTemporaryDir dir;
-        const QString file = dir.filePath(QStringLiteral("scenes.json"));
-        SceneStore scenes(&rig.manager, file);
+        // Evening: Bulb 1 green, Bulb 2 off, Bulb 3 white.
+        SceneStore scenes(&rig.manager, nullptr, {});
+        SceneStore::Scene evening{ QStringLiteral("evening"), QStringLiteral("Evening"), 0, {}, {}, {} };
+        evening.lights << SceneStore::Light{ serialToString(rig.bulbs[0]->serial()), QStringLiteral("Bulb 1"), {}, true,
+                                             { 21845, 65535, 40000, 3500 } };
+        evening.lights << SceneStore::Light{ serialToString(rig.bulbs[1]->serial()), QStringLiteral("Bulb 2"), {}, false,
+                                             { 0, 0, 65535, 2700 } };
+        evening.lights << SceneStore::Light{ serialToString(rig.bulbs[2]->serial()), QStringLiteral("Bulb 3"), {}, true,
+                                             { 0, 0, 30000, 2700 } };
+        scenes.setLumenScenes({ evening });
+        QCOMPARE(scenes.count(), 1);
+        QVERIFY(!scenes.canSave());   // no hub: nothing to capture with
+        QVERIFY(scenes.capture(QStringLiteral("Nope"), {}, 0).isEmpty());
 
-        // A room's scene holds only that room's lights.
-        Device *bulb1 = rig.manager.find(serialToString(rig.bulbs[0]->serial()));
-        QVERIFY(bulb1);
-        Room *kitchen = rooms.find(bulb1->roomKey());
-        QVERIFY2(kitchen, qPrintable(bulb1->roomKey()));
-        const QString kitchenId = kitchen->groupId();
-        const QString kitchenScene = scenes.capture(QStringLiteral("Kitchen"), { kitchenId }, 0);
-        QCOMPARE(scenes.scene(kitchenScene)->lights.size(), 2);
-
-        const QString evening = scenes.capture(QStringLiteral("Evening"), {}, 0);
-        QCOMPARE(scenes.count(), 2);
-        QCOMPARE(scenes.scene(evening)->lights.size(), 3);
-
-        // Change everything, then apply: the bulbs end up as captured, and progress adds up.
         for (Device *d : rig.manager.devices())
             rig.manager.setPower(d->serialString(), d->serialString() == serialToString(rig.bulbs[1]->serial()));
         rig.manager.setColor(serialToString(rig.bulbs[0]->serial()), 0, 1, 1, 3500);
         QTRY_VERIFY(!rig.bulbs[0]->state().powered && rig.bulbs[1]->state().powered);
 
         QSignalSpy applied(&scenes, &SceneStore::applied);
-        scenes.apply(evening);
-        QCOMPARE(scenes.applying(), evening);
+        scenes.apply(QStringLiteral("evening"));
+        QCOMPARE(scenes.applying(), QStringLiteral("evening"));
         QCOMPARE(scenes.applyTotal(), 3);
         QTRY_COMPARE(applied.size(), 1);
         QCOMPARE(applied.first().at(1).toInt(), 3);
@@ -411,19 +405,29 @@ private slots:
         rig.bulbs[2]->setOffline(true);
         QTRY_VERIFY_WITH_TIMEOUT(!rig.manager.find(serialToString(rig.bulbs[2]->serial()))->online(), 5000);
         applied.clear();
-        scenes.apply(evening);
+        scenes.apply(QStringLiteral("evening"));
         QTRY_COMPARE_WITH_TIMEOUT(applied.size(), 1, 10000);
         QCOMPARE(applied.first().at(2).toInt(), 1);
         QCOMPARE(scenes.applyFailed(), QStringList{ QStringLiteral("Bulb 3") });
+    }
 
-        // Saved, and read back by a fresh store.
-        scenes.rename(evening, QStringLiteral("Late evening"));
-        SceneStore reloaded(&rig.manager, file);
-        QCOMPARE(reloaded.count(), 2);
-        QCOMPARE(reloaded.scene(evening)->name, QStringLiteral("Late evening"));
-        QCOMPARE(reloaded.scene(evening)->lights.first().color, scenes.scene(evening)->lights.first().color);
-        scenes.remove(kitchenScene);
-        QCOMPARE(SceneStore(&rig.manager, file).count(), 1);
+    // The hub's records and Lumen's scenes, both ways: serials, colours and the fields set.
+    void sceneRecordsRoundTrip()
+    {
+        SceneStore::Scene s{ QStringLiteral("id-1"), QStringLiteral("Warm"), 1500, {},
+                             QDateTime::fromMSecsSinceEpoch(1000), QDateTime::fromMSecsSinceEpoch(2000) };
+        s.lights << SceneStore::Light{ QStringLiteral("d0:73:d5:00:00:2a"), QStringLiteral("Lamp"), QStringLiteral("Den"), true,
+                                       { 21845, 65535, 32768, 2700 }, quint8(SceneStore::Power | SceneStore::Brightness) };
+        const hub::SceneRecord r = SceneStore::toRecord(s);
+        QCOMPARE(QString::fromStdString(r.lights.at(0).deviceId), QStringLiteral("lifx-d073d500002a"));
+        QCOMPARE(qRound(r.lights.at(0).hue), 120);
+        QCOMPARE(r.lights.at(0).fields, quint8(SceneStore::Power | SceneStore::Brightness));
+        const SceneStore::Scene back = SceneStore::fromRecord(r);
+        QCOMPARE(back.lights.at(0).serial, s.lights.at(0).serial);
+        QCOMPARE(back.lights.at(0).color, s.lights.at(0).color);
+        QCOMPARE(back.lights.at(0).fields, s.lights.at(0).fields);
+        QCOMPARE(back.fadeMs, 1500);
+        QCOMPARE(back.created, s.created);
     }
 
     void readsLifxCloudResponses()
@@ -467,8 +471,8 @@ private slots:
             const QList<Device *> all = rig.manager.devices();
             return std::all_of(all.begin(), all.end(), [](Device *d) { return !d->roomKey().isEmpty() && !d->label().isEmpty(); });
         }());
-        SceneStore scenes(&rig.manager, {});
-        scenes.capture(QStringLiteral("Mine"), {}, 0);
+        SceneStore scenes(&rig.manager, nullptr, {});
+        scenes.setLumenScenes({ { QStringLiteral("mine"), QStringLiteral("Mine"), 0, {}, {}, {} } });
 
         const QString kitchen = QString(32, QLatin1Char('0')).replace(QStringLiteral("00"), QStringLiteral("01"));
         SceneStore::ImportedState dimKitchen{ QStringLiteral("group_id:") + kitchen, SceneStore::Brightness, false, 0, 0, 0.25, 3500 };

@@ -100,8 +100,10 @@ void HubLink::reopen()
     m_states.clear();
     m_targets.clear();
     m_schedules.clear();
+    m_scenes.clear();
     m_place = {};
     m_present = false;
+    m_keepsScenes = false;
     m_error.clear();
 
     if (available() && m_enabled) {
@@ -174,9 +176,17 @@ void HubLink::drain()
     for (const std::string &id : u.goneSchedules)
         m_schedules.remove(text(id));
 
+    const bool scenes = !u.scenes.empty() || !u.goneScenes.empty();
+    for (const hub::SceneRecord &s : u.scenes)
+        m_scenes.insert(text(s.id), s);
+    for (const std::string &id : u.goneScenes)
+        m_scenes.remove(text(id));
+
     const bool present = m_bus.hubPresent();
-    const bool statusMoved = present != m_present || !u.devices.empty() || !gone.isEmpty();
+    const bool keepsScenes = m_bus.hubKeepsScenes();
+    const bool statusMoved = present != m_present || keepsScenes != m_keepsScenes || !u.devices.empty() || !gone.isEmpty();
     m_present = present;
+    m_keepsScenes = keepsScenes;
     if (!changed.isEmpty())
         emit updated(changed);
     if (!gone.isEmpty())
@@ -185,6 +195,8 @@ void HubLink::drain()
         emit statusChanged();
     if (automations)
         emit automationsChanged();
+    if (scenes)
+        emit scenesChanged();
 }
 
 const hub::RoomRecord *HubLink::room(const QString &id) const
@@ -334,6 +346,11 @@ bool HubLink::removeSchedule(const QString &id)
     hub::ScheduleRecord s;
     s.id = id.toStdString();
     return m_present && m_bus.sendSchedule(("Lumen on " + QSysInfo::machineHostName()).toStdString(), s, true);
+}
+
+bool HubLink::sendScene(hub::SceneAction action, const hub::SceneRecord &scene, const std::vector<std::string> &rooms)
+{
+    return keepsScenes() && m_bus.sendScene(("Lumen on " + QSysInfo::machineHostName()).toStdString(), action, scene, rooms);
 }
 
 bool HubLink::setPlace(double latitude, double longitude, const QString &timeZone, const QString &label)

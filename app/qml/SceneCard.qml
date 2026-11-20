@@ -104,7 +104,7 @@ Rectangle {
             RowLayout {
                 Layout.fillWidth: true
                 visible: card.mode === "" || card.mode === "more"
-                Pill { text: card.cloud ? "In LIFX Cloud" : "Only in Lumen"; tone: card.cloud ? Theme.ok : Theme.info }
+                Pill { text: card.cloud ? "In LIFX Cloud" : "On Lumen Hub"; tone: card.cloud ? Theme.ok : Theme.info }
                 Item { Layout.fillWidth: true }
                 LumenButton {
                     kind: "ghost"

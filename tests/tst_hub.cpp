@@ -6,10 +6,13 @@
 #include "FakeBulb.h"
 #include "devices/DeviceManager.h"
 #include "hub/HubLink.h"
+#include "scenes/SceneStore.h"
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
 
 #include <QDateTime>
+#include <QFile>
+#include <QSignalSpy>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
@@ -107,6 +110,52 @@ void TestHub::throughTheHub()
     QVERIFY(nextOn > QDateTime::currentMSecsSinceEpoch() && nextOn < QDateTime::currentMSecsSinceEpoch() + 26.0 * 3600000);
     QVERIFY(link.removeSchedule(id));
     QTRY_VERIFY_WITH_TIMEOUT(link.schedules().isEmpty(), 10000);
+
+    // Scenes live on the hub. An old file of scenes is handed over and set aside once the hub has
+    // them; then a capture, a rename, applying one, and removing them.
+    {
+        const QString oldFile = data.filePath(QStringLiteral("old-scenes.json"));
+        QFile file(oldFile);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"version":1,"scenes":[{"id":"old-1","name":"From before","fadeMs":0,
+            "created":"2026-01-02T03:04:05","lights":[{"serial":"d0:73:d5:00:00:42","label":"Hub Bulb","room":"Hub Room",
+            "on":true,"hsbk":[43690,65535,52428,3500],"fields":31}]},
+            {"id":"cloud:x","cloudId":"x","name":"Cloud's","lights":[]}]})");
+        file.close();
+
+        SceneStore scenes(&manager, &link, oldFile);
+        QTRY_VERIFY_WITH_TIMEOUT(scenes.canSave(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(scenes.scene(QStringLiteral("old-1")), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(oldFile) && QFile::exists(oldFile + QStringLiteral(".moved-to-hub")), 10000);
+        QCOMPARE(scenes.scene(QStringLiteral("old-1"))->name, QStringLiteral("From before"));
+        QCOMPARE(scenes.scene(QStringLiteral("old-1"))->lights.first().color.hue, quint16(43690));
+        QVERIFY(!scenes.scene(QStringLiteral("cloud:x")));   // the cloud's own aren't handed over
+
+        // Captured by the hub from what the bulb reports now (off, 25%).
+        const QString captured = scenes.capture(QStringLiteral("Dim"), { QString::fromLatin1(QByteArray(16, '\x11').toHex()) }, 0);
+        QVERIFY(!captured.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(scenes.scene(captured), 10000);
+        QCOMPARE(scenes.scene(captured)->lights.size(), 1);
+        QCOMPARE(scenes.scene(captured)->lights.first().serial, serialText);
+        QVERIFY(!scenes.scene(captured)->lights.first().powered);
+        QCOMPARE(scenes.count(), 2);
+
+        scenes.rename(captured, QStringLiteral("Dim and off"));
+        QTRY_COMPARE_WITH_TIMEOUT(scenes.scene(captured)->name, QStringLiteral("Dim and off"), 10000);
+        QCOMPARE(scenes.scene(captured)->lights.size(), 1);
+
+        // Applying through the hub: the bulb comes on in blue, and the progress adds up.
+        QSignalSpy applied(&scenes, &SceneStore::applied);
+        scenes.apply(QStringLiteral("old-1"));
+        QTRY_COMPARE_WITH_TIMEOUT(applied.size(), 1, 15000);
+        QCOMPARE(applied.first().at(1).toInt(), 1);
+        QVERIFY(bulb.state().powered);
+        QVERIFY(std::abs(int(bulb.state().color.hue) - 43690) < 200);
+
+        scenes.remove(captured);
+        scenes.remove(QStringLiteral("old-1"));
+        QTRY_COMPARE_WITH_TIMEOUT(scenes.count(), 0, 10000);
+    }
 
     // The hub goes: Lumen goes back to the lights directly.
     hubProcess.terminate();

@@ -1,7 +1,5 @@
 // home.idl -- the home hub's data model on Nexus DDS.
 //
-// A copy of lumen-hub's idl/home.idl, which is the original: change it there, then copy it here.
-//
 // Vendor-neutral: nothing here is LIFX-specific. A device's maker and model are plain values
 // (manufacturer "LIFX", model "Downlight US"); its native identity (a LIFX serial, a Zigbee EUI-64,
 // a Matter node id) is just `hardware_id`. Everything the hub publishes is PERSISTENT with
@@ -246,6 +244,55 @@ module home
     {
         string<64> client;
         Place place;                    // the sun times are ignored
+    };
+
+    // ---- Scenes ------------------------------------------------------------------------------
+
+    // One light's part of a scene. `fields` says what it sets (bits: 1 hue, 2 saturation,
+    // 4 brightness, 8 kelvin, 16 power); the rest of the light is left as it is.
+    struct SceneLight
+    {
+        string<64> device_id;           // Device.id
+        string<64> label;               // at capture, for when the light is missing
+        string<64> room;                // its room's name, at capture
+        octet fields;
+        boolean on;
+        float hue;                      // degrees
+        float saturation;               // 0-1
+        float brightness;               // 0-1
+        long kelvin;
+    };
+
+    // A scene: a saved look for a set of lights, with a fade. The hub keeps them, captures them
+    // from its lights, and publishes each; clients keep no copy.
+    struct Scene
+    {
+        @key string<64> id;
+        string<64> name;
+        long fade_ms;
+        sequence<SceneLight, 128> lights;
+        long long created;              // ms
+        long long modified;             // ms
+    };
+
+    enum SceneAction
+    {
+        SCENE_CAPTURE,                  // capture the lights in `rooms` (none: every room) as `scene.id`,
+                                        // named `scene.name`, with `scene.fade_ms`
+        SCENE_RECAPTURE,                // capture `scene.id`'s own lights again, as they are now
+        SCENE_PUT,                      // add or replace `scene` whole (a rename, a new fade)
+        SCENE_REMOVE,                   // remove `scene.id`
+        SCENE_APPLY                     // apply `scene.id`
+    };
+
+    // A client asking for something to be done with a scene. An event, like LightCommand; the
+    // outcome is the Scene topic (and, for SCENE_APPLY, the lights' own topics).
+    struct SceneCommand
+    {
+        string<64> client;
+        SceneAction action;
+        Scene scene;
+        sequence<string<64>, 32> rooms; // Room.ids, for SCENE_CAPTURE
     };
 
     // ---- Energy ------------------------------------------------------------------------------

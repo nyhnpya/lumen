@@ -56,4 +56,14 @@ bool Bus::sendPlace(const std::string &, const PlaceRecord &)
     return false;
 }
 
+bool Bus::hubKeepsScenes() const
+{
+    return false;
+}
+
+bool Bus::sendScene(const std::string &, SceneAction, const SceneRecord &, const std::vector<std::string> &)
+{
+    return false;
+}
+
 } // namespace lumen::hub

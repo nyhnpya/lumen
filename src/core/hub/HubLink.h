@@ -31,6 +31,8 @@ class HubLink : public QObject
     Q_PROPERTY(bool connected READ connected NOTIFY statusChanged)
     Q_PROPERTY(QString error READ error NOTIFY statusChanged)
     Q_PROPERTY(int deviceCount READ deviceCount NOTIFY statusChanged)
+    // The hub is connected and keeps scenes (a hub from before scenes doesn't).
+    Q_PROPERTY(bool keepsScenes READ keepsScenes NOTIFY statusChanged)
     // Automations, as the hub keeps them: schedules (soonest first; see scheduleMap() for the keys)
     // and the home's place { known, latitude, longitude, timeZone, label, sunrise, sunset, dawn,
     // dusk } with today's sun times in ms (0 when the sun doesn't do it).
@@ -56,6 +58,7 @@ public:
     bool connected() const { return m_present; }
     QString error() const { return m_error; }
     int deviceCount() const { return int(m_devices.size()); }
+    bool keepsScenes() const { return m_present && m_keepsScenes; }
 
     // The newest of each, by id.
     const QHash<QString, hub::DeviceRecord> &devices() const { return m_devices; }
@@ -65,6 +68,12 @@ public:
 
     // Sends a command (client is filled in). @return false if not connected or the send fails.
     bool send(hub::Command command);
+
+    // The scenes the hub keeps, by id.
+    const QHash<QString, hub::SceneRecord> &scenes() const { return m_scenes; }
+    // Asks the hub to capture, capture again, put, remove or apply a scene (SceneStore does this).
+    // @return false if the hub isn't there to keep scenes, or the send fails.
+    bool sendScene(hub::SceneAction action, const hub::SceneRecord &scene, const std::vector<std::string> &rooms = {});
 
     QVariantList schedules() const;
     QVariantMap place() const;
@@ -90,6 +99,7 @@ signals:
     // These devices were removed from the hub (forgotten there), not just out of reach.
     void removed(const QStringList &deviceIds);
     void automationsChanged();
+    void scenesChanged();
 
 private:
     void reopen();
@@ -103,6 +113,7 @@ private:
     QString m_address;
     QString m_error;
     bool m_present = false;
+    bool m_keepsScenes = false;
     hub::Bus m_bus;
     std::atomic<bool> m_drainQueued{ false };
 
@@ -111,6 +122,7 @@ private:
     QHash<QString, hub::StateRecord> m_states;
     QHash<QString, hub::TargetRecord> m_targets;
     QHash<QString, hub::ScheduleRecord> m_schedules;
+    QHash<QString, hub::SceneRecord> m_scenes;
     hub::PlaceRecord m_place;
 };
 

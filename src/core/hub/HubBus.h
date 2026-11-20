@@ -130,6 +130,34 @@ struct ScheduleRecord
     int64_t lastRun = 0;
 };
 
+// One light's part of a scene. `fields`: 1 hue, 2 saturation, 4 brightness, 8 kelvin, 16 power.
+struct SceneLightRecord
+{
+    std::string deviceId;    // "lifx-" and the serial in hex
+    std::string label;
+    std::string room;
+    uint8_t fields = 31;
+    bool on = false;
+    float hue = 0;           // degrees
+    float saturation = 0;    // 0-1
+    float brightness = 0;    // 0-1
+    int32_t kelvin = 3500;
+};
+
+// A scene, as the hub keeps it.
+struct SceneRecord
+{
+    std::string id;
+    std::string name;
+    int32_t fadeMs = 500;
+    std::vector<SceneLightRecord> lights;
+    int64_t created = 0;     // ms
+    int64_t modified = 0;
+};
+
+// What a scene command asks for (home.idl's SceneAction).
+enum class SceneAction : int32_t { Capture = 0, Recapture = 1, Put = 2, Remove = 3, Apply = 4 };
+
 // What arrived since the last take(): the newest of each, and what was disposed.
 struct Updates
 {
@@ -142,11 +170,14 @@ struct Updates
     std::vector<PlaceRecord> places;
     std::vector<ScheduleRecord> schedules;
     std::vector<std::string> goneSchedules;
+    std::vector<SceneRecord> scenes;
+    std::vector<std::string> goneScenes;
 
     bool empty() const
     {
         return devices.empty() && goneDevices.empty() && rooms.empty() && goneRooms.empty() && states.empty()
-               && targets.empty() && places.empty() && schedules.empty() && goneSchedules.empty();
+               && targets.empty() && places.empty() && schedules.empty() && goneSchedules.empty() && scenes.empty()
+               && goneScenes.empty();
     }
 };
 
@@ -181,6 +212,8 @@ public:
 
     // The hub is on the bus: something reads the command topic.
     bool hubPresent() const;
+    // The hub keeps scenes: something reads the scene command topic (a hub before scenes doesn't).
+    bool hubKeepsScenes() const;
 
     Updates take();
     bool send(const Command &command);
@@ -188,6 +221,10 @@ public:
     // Schedule and Place topics.
     bool sendSchedule(const std::string &client, const ScheduleRecord &schedule, bool remove);
     bool sendPlace(const std::string &client, const PlaceRecord &place);
+    // Capture (the lights in `rooms`, Room.ids; none: every room), capture again, put whole, remove
+    // or apply a scene. The hub's answer is the Scene topic.
+    bool sendScene(const std::string &client, SceneAction action, const SceneRecord &scene,
+                   const std::vector<std::string> &rooms = {});
 
 private:
     struct Impl;

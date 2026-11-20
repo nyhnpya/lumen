@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdio>
 #include <fstream>
+#include <memory>
 
 DATABUS_TYPE_NS(home, Device, id);
 DATABUS_TYPE_NS(home, Room, id);
@@ -17,6 +18,8 @@ DATABUS_TYPE_NS(home, Place, home_id);
 DATABUS_TYPE_NS(home, Schedule, id);
 DATABUS_TYPE_NS(home, ScheduleCommand);
 DATABUS_TYPE_NS(home, PlaceCommand);
+DATABUS_TYPE_NS(home, Scene, id);
+DATABUS_TYPE_NS(home, SceneCommand);
 
 namespace lumen::hub {
 
@@ -126,6 +129,46 @@ ScheduleRecord toRecord(const home::Schedule &s)
     return r;
 }
 
+SceneRecord toRecord(const home::Scene &s)
+{
+    SceneRecord r;
+    r.id = s.id;
+    r.name = s.name;
+    r.fadeMs = s.fade_ms;
+    for (uint32_t i = 0; i < s.lights.length; ++i) {
+        const home::SceneLight &l = s.lights[i];
+        r.lights.push_back({ l.device_id, l.label, l.room, l.fields, l.on, l.hue, l.saturation, l.brightness, l.kelvin });
+    }
+    r.created = s.created;
+    r.modified = s.modified;
+    return r;
+}
+
+home::Scene toSample(const SceneRecord &r)
+{
+    home::Scene s;
+    copyText(s.id, r.id);
+    copyText(s.name, r.name);
+    s.fade_ms = r.fadeMs;
+    s.lights.length = uint32_t(std::min<size_t>(r.lights.size(), 128));
+    for (uint32_t i = 0; i < s.lights.length; ++i) {
+        const SceneLightRecord &l = r.lights[i];
+        home::SceneLight &out = s.lights.data[i];
+        copyText(out.device_id, l.deviceId);
+        copyText(out.label, l.label);
+        copyText(out.room, l.room);
+        out.fields = l.fields;
+        out.on = l.on;
+        out.hue = l.hue;
+        out.saturation = l.saturation;
+        out.brightness = l.brightness;
+        out.kelvin = l.kelvin;
+    }
+    s.created = r.created;
+    s.modified = r.modified;
+    return s;
+}
+
 home::Schedule toSample(const ScheduleRecord &r)
 {
     home::Schedule s;
@@ -167,6 +210,8 @@ struct Bus::Impl
         , schedules(databus::observer, "home_schedule", databus::intent::state, where)
         , scheduleCommands(databus::writer, "home_schedule_command", databus::intent::event, where)
         , placeCommands(databus::writer, "home_place_command", databus::intent::event, where)
+        , scenes(databus::observer, "home_scene", databus::intent::state, where)
+        , sceneCommands(databus::writer, "home_scene_command", databus::intent::event, where)
     {
     }
 
@@ -179,7 +224,10 @@ struct Bus::Impl
     databus::topic<home::Schedule> schedules;
     databus::topic<home::ScheduleCommand> scheduleCommands;
     databus::topic<home::PlaceCommand> placeCommands;
+    databus::topic<home::Scene> scenes;
+    databus::topic<home::SceneCommand> sceneCommands;
     std::atomic<int32_t> hubReaders{ 0 };
+    std::atomic<int32_t> sceneReaders{ 0 };
 };
 
 bool Bus::available()
@@ -227,11 +275,17 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->targets);
     stored(m->places);
     stored(m->schedules);
+    stored(m->scenes);
 
     // The hub is the one reader of commands: while one is matched, the hub is there.
     Impl *impl = m.get();
     m->commands.watch.on_matched = [this, impl](const databus::match_status &s) {
         impl->hubReaders.store(s.current_count);
+        if (onActivity)
+            onActivity();
+    };
+    m->sceneCommands.watch.on_matched = [this, impl](const databus::match_status &s) {
+        impl->sceneReaders.store(s.current_count);
         if (onActivity)
             onActivity();
     };
@@ -243,7 +297,9 @@ bool Bus::open(const Options &o, std::string *error)
                                    std::pair{ "home_place", m->places.join() },
                                    std::pair{ "home_schedule", m->schedules.join() },
                                    std::pair{ "home_schedule_command", m->scheduleCommands.join() },
-                                   std::pair{ "home_place_command", m->placeCommands.join() } }) {
+                                   std::pair{ "home_place_command", m->placeCommands.join() },
+                                   std::pair{ "home_scene", m->scenes.join() },
+                                   std::pair{ "home_scene_command", m->sceneCommands.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
             close();
@@ -269,6 +325,11 @@ bool Bus::isOpen() const
 bool Bus::hubPresent() const
 {
     return m && m->hubReaders.load() > 0;
+}
+
+bool Bus::hubKeepsScenes() const
+{
+    return m && m->sceneReaders.load() > 0;
 }
 
 Updates Bus::take()
@@ -309,6 +370,12 @@ Updates Bus::take()
         else if (row.data().id[0] != '\0')
             u.schedules.push_back(toRecord(row.data()));
     }
+    for (const auto &row : m->scenes.updates()) {
+        if (row.is_disposed())
+            u.goneScenes.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.scenes.push_back(toRecord(row.data()));
+    }
     return u;
 }
 
@@ -344,6 +411,21 @@ bool Bus::sendSchedule(const std::string &client, const ScheduleRecord &schedule
     c.remove = remove;
     c.schedule = toSample(schedule);
     return m->scheduleCommands.put(c).ok();
+}
+
+bool Bus::sendScene(const std::string &client, SceneAction action, const SceneRecord &scene,
+                    const std::vector<std::string> &rooms)
+{
+    if (!m)
+        return false;
+    auto c = std::make_unique<home::SceneCommand>();   // big: not on the stack
+    copyText(c->client, client);
+    c->action = static_cast<home::SceneAction>(action);
+    c->scene = toSample(scene);
+    c->rooms.length = uint32_t(std::min<size_t>(rooms.size(), 32));
+    for (uint32_t i = 0; i < c->rooms.length; ++i)
+        copyText(c->rooms.data[i], rooms[i]);
+    return m->sceneCommands.put(*c).ok();
 }
 
 bool Bus::sendPlace(const std::string &client, const PlaceRecord &place)

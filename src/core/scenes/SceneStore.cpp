@@ -2,15 +2,13 @@
 
 #include "Config.h"
 #include "devices/DeviceManager.h"
+#include "hub/HubLink.h"
 #include "lifx/Color.h"
 
-#include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 #include <QTimer>
 #include <QUuid>
 
@@ -20,13 +18,28 @@ namespace lumen {
 
 using namespace lifx;
 
-SceneStore::SceneStore(DeviceManager *manager, const QString &file, QObject *parent)
+SceneStore::SceneStore(DeviceManager *manager, HubLink *hub, const QString &oldFile, QObject *parent)
     : QAbstractListModel(parent)
     , m_manager(manager)
-    , m_file(file)
+    , m_hub(hub)
+    , m_oldFile(oldFile)
 {
-    load();
     connect(m_manager, &DeviceManager::requestSettled, this, &SceneStore::lightSettled);
+    if (m_hub) {
+        connect(m_hub, &HubLink::scenesChanged, this, &SceneStore::readHub);
+        connect(m_hub, &HubLink::statusChanged, this, [this] {
+            emit canSaveChanged();
+            readHub();
+            handOver();
+        });
+        readHub();
+        handOver();   // the hub may be there already
+    }
+}
+
+bool SceneStore::canSave() const
+{
+    return m_hub && m_hub->keepsScenes();
 }
 
 int SceneStore::rowCount(const QModelIndex &parent) const
@@ -95,50 +108,80 @@ int SceneStore::indexOf(const QString &id) const
     return -1;
 }
 
-void SceneStore::changedAt(int row)
+// Serials: "d0:73:d5:00:00:01" here, the hub's Device.id "lifx-d073d5000001" there.
+static QString serialOf(const std::string &deviceId)
 {
-    emit dataChanged(index(row), index(row));
-    save();
+    QString hex = QString::fromStdString(deviceId);
+    if (hex.startsWith(QStringLiteral("lifx-")))
+        hex = hex.mid(5);
+    QStringList pairs;
+    for (int i = 0; i + 1 < hex.size(); i += 2)
+        pairs << hex.mid(i, 2);
+    return pairs.join(QLatin1Char(':'));
 }
 
-// What the light reports now. Pending requests are deliberately ignored: a scene is what the room
-// actually looks like.
-SceneStore::Light SceneStore::snapshot(const Device *d) const
+SceneStore::Scene SceneStore::fromRecord(const hub::SceneRecord &r)
 {
-    return { d->serialString(), d->label(), d->group(), d->powered(), d->hsbk() };
+    const auto word = [](double fraction) { return quint16(qRound(qBound(0.0, fraction, 1.0) * 65535)); };
+    Scene s;
+    s.id = QString::fromStdString(r.id);
+    s.name = QString::fromStdString(r.name);
+    s.fadeMs = r.fadeMs;
+    s.created = QDateTime::fromMSecsSinceEpoch(r.created);
+    s.modified = QDateTime::fromMSecsSinceEpoch(r.modified);
+    for (const hub::SceneLightRecord &l : r.lights) {
+        s.lights << Light{ serialOf(l.deviceId), QString::fromStdString(l.label), QString::fromStdString(l.room), l.on,
+                           { quint16(qRound(std::fmod(double(l.hue), 360.0) / 360.0 * 65535)), word(l.saturation),
+                             word(l.brightness), quint16(qBound(1500, int(l.kelvin), 9000)) },
+                           l.fields };
+    }
+    return s;
+}
+
+hub::SceneRecord SceneStore::toRecord(const Scene &s)
+{
+    hub::SceneRecord r;
+    r.id = s.id.toStdString();
+    r.name = s.name.left(64).toStdString();
+    r.fadeMs = s.fadeMs;
+    r.created = s.created.isValid() ? s.created.toMSecsSinceEpoch() : 0;
+    r.modified = s.modified.isValid() ? s.modified.toMSecsSinceEpoch() : 0;
+    for (const Light &l : s.lights) {
+        hub::SceneLightRecord out;
+        out.deviceId = ("lifx-" + QString(l.serial).remove(QLatin1Char(':')).toLower()).toStdString();
+        out.label = l.label.left(64).toStdString();
+        out.room = l.room.left(64).toStdString();
+        out.fields = l.fields;
+        out.on = l.powered;
+        out.hue = float(l.color.hue / 65535.0 * 360.0);
+        out.saturation = float(l.color.saturation / 65535.0);
+        out.brightness = float(l.color.brightness / 65535.0);
+        out.kelvin = qBound(1500, int(l.color.kelvin), 9000);
+        r.lights.push_back(out);
+    }
+    return r;
 }
 
 QString SceneStore::capture(const QString &name, const QStringList &groupIds, int fadeMs)
 {
-    Scene s;
-    s.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    s.name = name.trimmed().isEmpty() ? tr("Untitled scene") : name.trimmed();
-    s.fadeMs = qMax(0, fadeMs);
-    s.created = s.modified = QDateTime::currentDateTime();
-    for (const Device *d : m_manager->devices()) {
-        if (d->online() && (groupIds.isEmpty() || groupIds.contains(d->roomKey())))
-            s.lights << snapshot(d);
-    }
-    beginInsertRows({}, m_scenes.size(), m_scenes.size());
-    m_scenes << s;
-    endInsertRows();
-    emit countChanged();
-    save();
-    return s.id;
+    hub::SceneRecord r;
+    r.id = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+    r.name = (name.trimmed().isEmpty() ? tr("Untitled scene") : name.trimmed()).left(64).toStdString();
+    r.fadeMs = qMax(0, fadeMs);
+    std::vector<std::string> rooms;
+    for (const QString &g : groupIds)
+        rooms.push_back(("lifx-" + g).toStdString());
+    return canSave() && m_hub->sendScene(hub::SceneAction::Capture, r, rooms) ? QString::fromStdString(r.id) : QString();
 }
 
 void SceneStore::update(const QString &id)
 {
-    const int i = indexOf(id);
-    if (i < 0 || !m_scenes[i].cloudId.isEmpty())
+    const Scene *s = scene(id);
+    if (!s || !s->cloudId.isEmpty() || !canSave())
         return;
-    Scene &s = m_scenes[i];
-    for (Light &l : s.lights) {
-        if (const Device *d = m_manager->find(l.serial); d && d->online())
-            l = snapshot(d);   // offline lights keep what they had
-    }
-    s.modified = QDateTime::currentDateTime();
-    changedAt(i);
+    hub::SceneRecord r;
+    r.id = id.toStdString();
+    m_hub->sendScene(hub::SceneAction::Recapture, r);
 }
 
 void SceneStore::apply(const QString &id)
@@ -236,34 +279,44 @@ void SceneStore::finishLight(const QString &serial, bool ok)
 
 void SceneStore::rename(const QString &id, const QString &name)
 {
-    const int i = indexOf(id);
-    if (i < 0 || name.trimmed().isEmpty() || !m_scenes[i].cloudId.isEmpty())
+    const Scene *s = scene(id);
+    if (!s || name.trimmed().isEmpty() || !s->cloudId.isEmpty() || !canSave())
         return;
-    m_scenes[i].name = name.trimmed();
-    m_scenes[i].modified = QDateTime::currentDateTime();
-    changedAt(i);
+    Scene changed = *s;
+    changed.name = name.trimmed();
+    m_hub->sendScene(hub::SceneAction::Put, toRecord(changed));
 }
 
 void SceneStore::setFade(const QString &id, int fadeMs)
 {
-    const int i = indexOf(id);
-    if (i < 0)
+    const Scene *s = scene(id);
+    if (!s)
         return;
-    m_scenes[i].fadeMs = qMax(0, fadeMs);
-    m_scenes[i].modified = QDateTime::currentDateTime();
-    changedAt(i);
+    if (!s->cloudId.isEmpty()) {
+        // The fade is ours to choose, for the cloud's scenes too; it lasts while Lumen runs.
+        m_cloudFade.insert(id, qMax(0, fadeMs));
+        for (Scene &c : m_cloud) {
+            if (c.id == id)
+                c.fadeMs = qMax(0, fadeMs);
+        }
+        rebuild();
+        return;
+    }
+    if (!canSave())
+        return;
+    Scene changed = *s;
+    changed.fadeMs = qMax(0, fadeMs);
+    m_hub->sendScene(hub::SceneAction::Put, toRecord(changed));
 }
 
 void SceneStore::remove(const QString &id)
 {
-    const int i = indexOf(id);
-    if (i < 0 || !m_scenes[i].cloudId.isEmpty())
+    const Scene *s = scene(id);
+    if (!s || !s->cloudId.isEmpty() || !canSave())
         return;
-    beginRemoveRows({}, i, i);
-    m_scenes.removeAt(i);
-    endRemoveRows();
-    emit countChanged();
-    save();
+    hub::SceneRecord r;
+    r.id = id.toStdString();
+    m_hub->sendScene(hub::SceneAction::Remove, r);
 }
 
 void SceneStore::setCloudScenes(const QList<ImportedScene> &imported)
@@ -277,8 +330,7 @@ void SceneStore::setCloudScenes(const QList<ImportedScene> &imported)
         s.cloudId = in.uuid;
         s.name = in.name;
         s.created = s.modified = in.updated;
-        if (const Scene *previous = scene(s.id))
-            s.fadeMs = previous->fadeMs;   // the fade is ours to choose
+        s.fadeMs = m_cloudFade.value(s.id, s.fadeMs);   // the fade is ours to choose
         for (const ImportedState &st : in.states) {
             // Expand the selector to lights; later entries override earlier ones for a light.
             const auto [kind, value] = [&] {
@@ -308,23 +360,57 @@ void SceneStore::setCloudScenes(const QList<ImportedScene> &imported)
         cloud << s;
     }
 
-    beginResetModel();
-    m_scenes.removeIf([](const Scene &s) { return !s.cloudId.isEmpty(); });
-    m_scenes = cloud + m_scenes;   // the account's scenes first, then Lumen's own
-    endResetModel();
-    emit countChanged();
-    save();
+    m_cloud = cloud;
+    rebuild();
 }
 
-void SceneStore::load()
+void SceneStore::setLumenScenes(const QList<Scene> &scenes)
 {
-    if (m_file.isEmpty())
+    m_lumen = scenes;
+    std::stable_sort(m_lumen.begin(), m_lumen.end(), [](const Scene &a, const Scene &b) { return a.created < b.created; });
+    rebuild();
+}
+
+void SceneStore::rebuild()
+{
+    beginResetModel();
+    m_scenes = m_cloud + m_lumen;   // the account's scenes first, then Lumen's own
+    endResetModel();
+    emit countChanged();
+}
+
+void SceneStore::readHub()
+{
+    QList<Scene> scenes;
+    for (const hub::SceneRecord &r : m_hub->scenes())
+        scenes << fromRecord(r);
+    setLumenScenes(scenes);
+
+    // Handed over and now kept by the hub: the old file can go.
+    if (!m_handingOver.isEmpty()) {
+        m_handingOver.removeIf([this](const QString &id) { return m_hub->scenes().contains(id); });
+        if (m_handingOver.isEmpty()) {
+            QFile::remove(m_oldFile + QStringLiteral(".moved-to-hub"));
+            QFile::rename(m_oldFile, m_oldFile + QStringLiteral(".moved-to-hub"));
+            qInfo("Lumen: scenes are on Lumen Hub now; set aside %s", qPrintable(m_oldFile));
+        }
+    }
+}
+
+// Scenes from before the hub kept them: sent to the hub, once it's there to take them. The file
+// stays until every one of them comes back from the hub, so none is lost to a hub that's gone.
+void SceneStore::handOver()
+{
+    if (m_oldFile.isEmpty() || !m_handingOver.isEmpty() || !canSave() || !QFile::exists(m_oldFile))
         return;
-    QFile file(m_file);
+    QFile file(m_oldFile);
     if (!file.open(QIODevice::ReadOnly))
         return;
+    bool failed = false;
     for (const QJsonValue &v : QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("scenes")).toArray()) {
         const QJsonObject o = v.toObject();
+        if (!o.value(QStringLiteral("cloudId")).toString().isEmpty())
+            continue;   // the cloud's; it has them
         Scene s{ o.value(QStringLiteral("id")).toString(), o.value(QStringLiteral("name")).toString(),
                  o.value(QStringLiteral("fadeMs")).toInt(500), {},
                  QDateTime::fromString(o.value(QStringLiteral("created")).toString(), Qt::ISODate),
@@ -338,36 +424,21 @@ void SceneStore::load()
                                  quint16(hsbk.at(3).toInt(3500)) },
                                quint8(l.value(QStringLiteral("fields")).toInt(AllFields)) };
         }
-        s.cloudId = o.value(QStringLiteral("cloudId")).toString();
-        if (!s.id.isEmpty())
-            m_scenes << s;
+        if (s.id.isEmpty() || m_hub->scenes().contains(s.id))
+            continue;
+        if (m_hub->sendScene(hub::SceneAction::Put, toRecord(s)))
+            m_handingOver << s.id;
+        else
+            failed = true;   // tried again when the hub's status next changes
     }
-}
-
-void SceneStore::save() const
-{
-    if (m_file.isEmpty())
-        return;
-    QJsonArray scenes;
-    for (const Scene &s : m_scenes) {
-        QJsonArray lights;
-        for (const Light &l : s.lights) {
-            lights << QJsonObject{ { QStringLiteral("serial"), l.serial }, { QStringLiteral("label"), l.label },
-                                   { QStringLiteral("room"), l.room }, { QStringLiteral("on"), l.powered },
-                                   { QStringLiteral("hsbk"), QJsonArray{ l.color.hue, l.color.saturation, l.color.brightness, l.color.kelvin } },
-                                   { QStringLiteral("fields"), l.fields } };
-        }
-        scenes << QJsonObject{ { QStringLiteral("id"), s.id }, { QStringLiteral("name"), s.name }, { QStringLiteral("fadeMs"), s.fadeMs },
-                               { QStringLiteral("created"), s.created.toString(Qt::ISODate) },
-                               { QStringLiteral("modified"), s.modified.toString(Qt::ISODate) }, { QStringLiteral("lights"), lights },
-                               { QStringLiteral("cloudId"), s.cloudId } };
-    }
-    QDir().mkpath(QFileInfo(m_file).absolutePath());
-    // Write to a temporary file and swap it in, so a crash mid-save never loses the scenes.
-    QSaveFile file(m_file);
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(QJsonDocument(QJsonObject{ { QStringLiteral("version"), 1 }, { QStringLiteral("scenes"), scenes } }).toJson());
-        file.commit();
+    if (failed) {
+        m_handingOver.clear();
+    } else if (m_handingOver.isEmpty()) {
+        // Nothing left to hand over (all there already, or none): set the file aside now.
+        QFile::remove(m_oldFile + QStringLiteral(".moved-to-hub"));
+        QFile::rename(m_oldFile, m_oldFile + QStringLiteral(".moved-to-hub"));
+    } else {
+        qInfo("Lumen: handing %d scenes to Lumen Hub", int(m_handingOver.size()));
     }
 }
 

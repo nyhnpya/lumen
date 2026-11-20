@@ -44,7 +44,7 @@ Flickable {
                 Layout.fillWidth: true
                 spacing: 4
                 Text {
-                    text: (App.scenes.count + (App.scenes.count === 1 ? " scene" : " scenes") + " · stored on this computer").toUpperCase()
+                    text: (App.scenes.count + (App.scenes.count === 1 ? " scene" : " scenes") + " · kept on Lumen Hub").toUpperCase()
                     color: Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeEyebrow
@@ -70,9 +70,27 @@ Flickable {
                 LumenButton {
                     kind: "primary"
                     text: "Capture current lights"
-                    enabled: !view.capturing && App.devices.count > 0
+                    enabled: !view.capturing && App.devices.count > 0 && App.scenes.canSave
                     onClicked: { view.capturing = true; sceneName.forceActiveFocus() }
                 }
+            }
+        }
+
+        // Lumen's scenes live on the hub: without it, only the cloud's show.
+        Panel {
+            Layout.fillWidth: true
+            visible: !App.scenes.canSave
+            Text {
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: !App.hub.enabled
+                      ? "Lumen's scenes live on Lumen Hub. Turn on Settings › Lumen Hub to see, apply and capture them."
+                      : App.hub.connected
+                      ? "This Lumen Hub is too old to keep scenes. Update it, and Lumen's scenes will show here."
+                      : "Lumen's scenes live on Lumen Hub. They'll show here as soon as Lumen can reach the hub."
+                color: Theme.muted
+                font.family: Theme.fontBody
+                font.pixelSize: Theme.sizeBody
             }
         }
 
@@ -173,7 +191,7 @@ Flickable {
         }
 
         Text {
-            visible: App.scenes.count === 0 && !view.capturing
+            visible: App.scenes.count === 0 && !view.capturing && App.scenes.canSave
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: "No scenes yet. Set the lights the way you like them, then Capture current lights."
@@ -208,8 +226,9 @@ Flickable {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: "Scenes are applied over your network with Reliable delivery: colour first, then each light fades on. "
-                  + "“In LIFX Cloud” scenes come from your LIFX app and are edited there. “Only in Lumen” scenes stay on "
-                  + "this computer: LIFX doesn't let other apps add scenes to your account."
+                  + "“In LIFX Cloud” scenes come from your LIFX app and are edited there. Lumen's own scenes are kept on "
+                  + "Lumen Hub, so every Mac and the hub's web page share them: LIFX doesn't let other apps add scenes "
+                  + "to your account."
             color: Theme.faint
             font.family: Theme.fontBody
             font.pixelSize: Theme.sizeMeta

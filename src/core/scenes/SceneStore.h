@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hub/HubBus.h"
 #include "lifx/Messages.h"
 
 #include <QAbstractListModel>
@@ -11,14 +12,22 @@ namespace lumen {
 class Device;
 class DeviceManager;
 
-// Lumen's own scenes: a saved state (power and colour) for a set of lights, with a fade.
-// Captured from what the lights report and applied with Reliable delivery, colour first and then
-// power, so a light never flashes its old colour. Kept as JSON in a file. Cloud sync comes later
-// and builds on this.
+class HubLink;
+
+// Scenes: a saved state (power and colour) for a set of lights, with a fade. Lumen's own scenes live
+// on Lumen Hub, which captures them from its lights and publishes them over DDS; this keeps no copy,
+// only what the hub last published. LIFX Cloud scenes are shown alongside, read-only, and held in
+// memory. Either kind is applied from here with Reliable delivery, colour first and then power, so a
+// light never flashes its old colour (through the hub, when Lumen is using it).
+//
+// Scenes from before the hub kept them, in a file on this computer, are handed to the hub once it's
+// there; the file is set aside when the hub has them all.
 class SceneStore : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    // Lumen Hub is there to keep scenes: capture and changes need it.
+    Q_PROPERTY(bool canSave READ canSave NOTIFY canSaveChanged)
     Q_PROPERTY(QString applying READ applying NOTIFY progressChanged)   // id of the scene being applied
     Q_PROPERTY(int applyTotal READ applyTotal NOTIFY progressChanged)
     Q_PROPERTY(int applyDone READ applyDone NOTIFY progressChanged)    // lights that reported the scene
@@ -69,23 +78,26 @@ public:
     enum Role { IdRole = Qt::UserRole + 1, NameRole, FadeRole, LightCountRole, OnCountRole, ColorsRole, RoomsRole, ModifiedRole,
                 CloudRole };
 
-    // `file`: where scenes are kept; empty keeps them in memory only (tests).
-    SceneStore(DeviceManager *manager, const QString &file, QObject *parent = nullptr);
+    // `hub`: where Lumen's scenes live (null: none, tests). `oldFile`: scenes kept on this computer
+    // before the hub kept them, to hand over (empty: none).
+    SceneStore(DeviceManager *manager, HubLink *hub, const QString &oldFile, QObject *parent = nullptr);
 
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
     int count() const { return m_scenes.size(); }
+    bool canSave() const;
     const Scene *scene(const QString &id) const;
     QString applying() const { return m_applying; }
     int applyTotal() const { return m_applyTotal; }
     int applyDone() const { return m_applyDone; }
     QStringList applyFailed() const { return m_applyFailed; }
 
-    // Captures the online lights in these rooms (group ids; empty for every room). Returns the id.
+    // Asks the hub to capture the online lights in these rooms (group ids; empty for every room).
+    // Returns the new scene's id, which shows once the hub has it; empty without the hub.
     Q_INVOKABLE QString capture(const QString &name, const QStringList &groupIds, int fadeMs);
-    // Re-captures the same lights as they are now.
+    // Asks the hub to capture the same lights again, as they are now.
     Q_INVOKABLE void update(const QString &id);
     Q_INVOKABLE void apply(const QString &id);
     Q_INVOKABLE void rename(const QString &id, const QString &name);
@@ -96,23 +108,36 @@ public:
     // own scenes are untouched; a cloud scene keeps the fade chosen here.
     void setCloudScenes(const QList<ImportedScene> &scenes);
 
+    // Replaces Lumen's own scenes with these: what the hub publishes (and tests).
+    void setLumenScenes(const QList<Scene> &scenes);
+
+    // Between the hub's records and Scene: serials as "d0:73:…" here, "lifx-d073…" there.
+    static Scene fromRecord(const hub::SceneRecord &r);
+    static hub::SceneRecord toRecord(const Scene &s);
+
 signals:
     void countChanged();
+    void canSaveChanged();
     void progressChanged();
     void applied(const QString &id, int done, int failed);
 
 private:
     Light snapshot(const Device *d) const;
     int indexOf(const QString &id) const;
-    void changedAt(int row);
-    void load();
-    void save() const;
+    void rebuild();
+    void readHub();
+    void handOver();
     void lightSettled(Device *device, bool confirmed);
     void finishLight(const QString &serial, bool ok);
 
     DeviceManager *m_manager;
-    QString m_file;
-    QList<Scene> m_scenes;
+    HubLink *m_hub;
+    QString m_oldFile;
+    QList<Scene> m_lumen;            // the hub's, oldest first
+    QList<Scene> m_cloud;            // LIFX Cloud's
+    QHash<QString, int> m_cloudFade; // fades chosen here for cloud scenes, for as long as Lumen runs
+    QList<Scene> m_scenes;           // what the model shows: the cloud's, then Lumen's
+    QStringList m_handingOver;       // ids sent to the hub from the old file, not yet back
 
     // The apply in progress: requests still to settle per light, and whether any failed.
     QString m_applying;

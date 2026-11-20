@@ -99,8 +99,9 @@ int main(int argc, char *argv[])
     lumen::WifiScanner wifi(&manager, &config);
     lumen::AttGateway gateway(&config, true);
     lumen::SetupSession setup(&manager, &discovery, &client, &config);
-    lumen::SceneStore scenes(&manager, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-                                           + QStringLiteral("/scenes.json"));
+    // Scenes live on Lumen Hub; scenes.json is from before it kept them, handed over once.
+    lumen::SceneStore scenes(&manager, &hub, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                                 + QStringLiteral("/scenes.json"));
     // LIFX Cloud: the token lives in the Keychain, so Lumen signs in by itself at every launch.
     lumen::LifxCloud cloud(lumen::SecretStore::system(QStringLiteral("com.federateddesigns.lumen.lifx-cloud") + keychain), &config);
     const auto importCloudScenes = [&] {
