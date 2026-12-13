@@ -3,8 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import LumenApp
 
-// Scenes: capture how the lights look now, and bring it back with a fade. Stored on this computer;
-// syncing with LIFX Cloud (so the LIFX app and Alexa see them) comes later.
+// Scenes: make one from how the lights look now, and bring it back with a fade. Lumen's own scenes are
+// kept on Lumen Hub; the LIFX app's show alongside, read-only.
 Flickable {
     id: view
 
@@ -20,6 +20,12 @@ Flickable {
     bottomMargin: narrow ? 110 : 80
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
+
+    function startNew() {
+        capturing = true
+        sceneName.forceActiveFocus()
+        contentY = -topMargin
+    }
 
     Connections {
         target: App.scenes
@@ -69,9 +75,9 @@ Flickable {
                 }
                 LumenButton {
                     kind: "primary"
-                    text: "Capture current lights"
-                    enabled: !view.capturing && App.devices.count > 0 && App.scenes.canSave
-                    onClicked: { view.capturing = true; sceneName.forceActiveFocus() }
+                    text: "+  New scene"
+                    enabled: !view.capturing && App.devices.count > 0
+                    onClicked: view.startNew()
                 }
             }
         }
@@ -112,12 +118,21 @@ Flickable {
                 width: parent.width
                 spacing: 14
                 Text {
-                    text: "NEW SCENE FROM THE LIGHTS AS THEY ARE NOW"
+                    text: "NEW SCENE"
                     color: Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeEyebrow
                     font.weight: Font.Medium
                     font.letterSpacing: 1.4
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: "Set the lights the way you want them (on Home, or with the wall switches), then save. "
+                          + "The scene remembers each light in the rooms you pick: on or off, colour and brightness."
+                    color: Theme.text
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeBody
                 }
                 LumenField {
                     id: sceneName
@@ -177,7 +192,8 @@ Flickable {
                     LumenButton {
                         id: captureButton
                         kind: "primary"
-                        text: "Capture"
+                        text: "Save scene"
+                        enabled: App.scenes.canSave
                         onClicked: {
                             App.scenes.capture(sceneName.text, roomChips.picked, fade.value)
                             sceneName.text = ""
@@ -194,7 +210,7 @@ Flickable {
             visible: App.scenes.count === 0 && !view.capturing && App.scenes.canSave
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "No scenes yet. Set the lights the way you like them, then Capture current lights."
+            text: "No scenes of your own yet. Set the lights the way you like them, then press New scene."
             color: Theme.faint
             font.family: Theme.fontBody
             font.pixelSize: Theme.sizeBody
@@ -219,16 +235,58 @@ Flickable {
                         result: view.results[sceneId]
                     }
                 }
+
+                // Always one more card: make a new scene.
+                Rectangle {
+                    visible: !view.capturing && App.devices.count > 0
+                    width: cards.cellWidth
+                    height: 180
+                    radius: Theme.radiusLg
+                    color: newArea.containsMouse ? Theme.raised : "transparent"
+                    border.color: newArea.containsMouse ? Theme.lineHover : Theme.lineStrong
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "+"
+                            color: Theme.accent
+                            font.family: Theme.fontDisplay
+                            font.pixelSize: 40
+                        }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "New scene"
+                            color: Theme.text
+                            font.family: Theme.fontBody
+                            font.pixelSize: Theme.sizeBody
+                            font.weight: Font.Medium
+                        }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: "from the lights as they are now"
+                            color: Theme.muted
+                            font.family: Theme.fontBody
+                            font.pixelSize: Theme.sizeSmall
+                        }
+                    }
+                    MouseArea {
+                        id: newArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: view.startNew()
+                    }
+                }
             }
         }
 
         Text {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "Scenes are applied over your network with Reliable delivery: colour first, then each light fades on. "
-                  + "“In LIFX Cloud” scenes come from your LIFX app and are edited there. Lumen's own scenes are kept on "
-                  + "Lumen Hub, so every Mac and the hub's web page share them: LIFX doesn't let other apps add scenes "
-                  + "to your account."
+            text: "Scenes you make here are kept on Lumen Hub, so every Mac and the hub's web page share them. "
+                  + "Scenes marked “In LIFX Cloud” come from your LIFX app and are changed there. Scenes are applied "
+                  + "over your network with Reliable delivery: colour first, then each light fades on."
             color: Theme.faint
             font.family: Theme.fontBody
             font.pixelSize: Theme.sizeMeta

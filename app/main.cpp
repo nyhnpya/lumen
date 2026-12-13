@@ -27,6 +27,7 @@
 #include <QQuickStyle>
 #include <QStandardPaths>
 #include <QQuickWindow>
+#include <QSettings>
 #include <QTimer>
 
 int main(int argc, char *argv[])
@@ -50,6 +51,11 @@ int main(int argc, char *argv[])
         QGuiApplication::setOrganizationName(QStringLiteral("Federated Designs Sandbox"));
         // macOS names the settings file after the domain, not the organization.
         QGuiApplication::setOrganizationDomain(QStringLiteral("sandbox.federateddesigns.com"));
+        // And away from the home's Lumen Hub, so sandbox scenes and schedules never reach it. A
+        // sandbox can still be pointed at a hub on purpose, in its own Settings.
+        QSettings settings;
+        if (!settings.contains(QStringLiteral("hub/domain")))
+            settings.setValue(QStringLiteral("hub/domain"), lumen::HubLink::kSandboxDomain);
     }
 
     QCommandLineParser parser;

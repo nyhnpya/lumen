@@ -5,11 +5,13 @@
 //   lumen-cli discover --no-broadcast --scan 127.0.0.1:56701-56720
 
 #include "devices/DeviceManager.h"
+#include "hub/HubLink.h"
 #include "lifx/Discovery.h"
 #include "lifx/LanClient.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QDir>
 #include <QTextStream>
 #include <QTimer>
 
@@ -73,7 +75,7 @@ int main(int argc, char *argv[])
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Discover and control LIFX devices on the LAN."));
     parser.addHelpOption();
-    parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral("discover | power <label|serial> on|off"));
+    parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral("discover | hub | power <label|serial> on|off"));
     QCommandLineOption wait(QStringLiteral("wait"), QStringLiteral("Seconds to listen for devices (default 3)."),
                             QStringLiteral("seconds"), QStringLiteral("3"));
     QCommandLineOption scan(QStringLiteral("scan"), QStringLiteral("Extra unicast target: host[:port[-port]]."),
@@ -84,8 +86,21 @@ int main(int argc, char *argv[])
 
     const QStringList args = parser.positionalArguments();
     const QString command = args.value(0, QStringLiteral("discover"));
-    if (command != QLatin1String("discover") && !(command == QLatin1String("power") && args.size() == 3)) {
+    if (command != QLatin1String("discover") && command != QLatin1String("hub")
+        && !(command == QLatin1String("power") && args.size() == 3)) {
         parser.showHelp(2);
+    }
+
+    // What Lumen sees of Lumen Hub: whether it's there, and whether it keeps scenes.
+    if (command == QLatin1String("hub")) {
+        HubLink hub(true, QDir::temp().filePath(QStringLiteral("lumen-cli-hub-qos.xml")));
+        QTimer::singleShot(qMax(1, parser.value(wait).toInt()) * 1000, &app, [&] {
+            out << "status: " << hub.status() << "\nconnected: " << hub.connected() << "\nlights: " << hub.deviceCount()
+                << "\nkeeps scenes: " << hub.keepsScenes() << "\nscenes: " << hub.scenes().size()
+                << "\nschedules: " << hub.schedules().size() << Qt::endl;
+            app.quit();
+        });
+        return app.exec();
     }
 
     lifx::LanClient client;

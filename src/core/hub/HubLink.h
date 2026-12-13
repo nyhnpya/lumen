@@ -41,6 +41,7 @@ class HubLink : public QObject
 
 public:
     static inline const int kDefaultDomain = 157;
+    static inline const int kSandboxDomain = 158;   // lumen --sandbox, away from the home hub
 
     // `persistent`: settings from and to QSettings. `qosFile`: where the peer list is written.
     explicit HubLink(bool persistent, const QString &qosFile, QObject *parent = nullptr);
