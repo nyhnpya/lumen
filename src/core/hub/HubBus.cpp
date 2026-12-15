@@ -20,6 +20,8 @@ DATABUS_TYPE_NS(home, ScheduleCommand);
 DATABUS_TYPE_NS(home, PlaceCommand);
 DATABUS_TYPE_NS(home, Scene, id);
 DATABUS_TYPE_NS(home, SceneCommand);
+DATABUS_TYPE_NS(home, AvReceiver, id);
+DATABUS_TYPE_NS(home, AvCommand);
 
 namespace lumen::hub {
 
@@ -144,6 +146,25 @@ SceneRecord toRecord(const home::Scene &s)
     return r;
 }
 
+AvReceiverRecord toRecord(const home::AvReceiver &s)
+{
+    AvReceiverRecord r;
+    r.id = s.id;
+    r.name = s.name;
+    r.address = s.address;
+    r.connected = s.connected;
+    r.power = s.power;
+    r.volume = s.volume;
+    r.maxVolume = s.max_volume;
+    r.mute = s.mute;
+    r.input = s.input;
+    r.soundMode = s.sound_mode;
+    for (uint32_t i = 0; i < s.sources.length; ++i)
+        r.sources.push_back({ s.sources[i].code, s.sources[i].name });
+    r.updated = s.updated;
+    return r;
+}
+
 home::Scene toSample(const SceneRecord &r)
 {
     home::Scene s;
@@ -212,6 +233,8 @@ struct Bus::Impl
         , placeCommands(databus::writer, "home_place_command", databus::intent::event, where)
         , scenes(databus::observer, "home_scene", databus::intent::state, where)
         , sceneCommands(databus::writer, "home_scene_command", databus::intent::event, where)
+        , receivers(databus::observer, "home_av_receiver", databus::intent::state, where)
+        , avCommands(databus::writer, "home_av_command", databus::intent::event, where)
     {
     }
 
@@ -226,6 +249,8 @@ struct Bus::Impl
     databus::topic<home::PlaceCommand> placeCommands;
     databus::topic<home::Scene> scenes;
     databus::topic<home::SceneCommand> sceneCommands;
+    databus::topic<home::AvReceiver> receivers;
+    databus::topic<home::AvCommand> avCommands;
     std::atomic<int32_t> hubReaders{ 0 };
     std::atomic<int32_t> sceneReaders{ 0 };
 };
@@ -276,6 +301,7 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->places);
     stored(m->schedules);
     stored(m->scenes);
+    stored(m->receivers);
 
     // The hub is the one reader of commands: while one is matched, the hub is there.
     Impl *impl = m.get();
@@ -299,7 +325,9 @@ bool Bus::open(const Options &o, std::string *error)
                                    std::pair{ "home_schedule_command", m->scheduleCommands.join() },
                                    std::pair{ "home_place_command", m->placeCommands.join() },
                                    std::pair{ "home_scene", m->scenes.join() },
-                                   std::pair{ "home_scene_command", m->sceneCommands.join() } }) {
+                                   std::pair{ "home_scene_command", m->sceneCommands.join() },
+                                   std::pair{ "home_av_receiver", m->receivers.join() },
+                                   std::pair{ "home_av_command", m->avCommands.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
             close();
@@ -376,6 +404,12 @@ Updates Bus::take()
         else if (row.data().id[0] != '\0')
             u.scenes.push_back(toRecord(row.data()));
     }
+    for (const auto &row : m->receivers.updates()) {
+        if (row.is_disposed())
+            u.goneReceivers.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.receivers.push_back(toRecord(row.data()));
+    }
     return u;
 }
 
@@ -426,6 +460,21 @@ bool Bus::sendScene(const std::string &client, SceneAction action, const SceneRe
     for (uint32_t i = 0; i < c->rooms.length; ++i)
         copyText(c->rooms.data[i], rooms[i]);
     return m->sceneCommands.put(*c).ok();
+}
+
+bool Bus::sendAv(const std::string &client, const std::string &receiverId, AvAction action, bool on, int32_t value,
+                 const std::string &text)
+{
+    if (!m)
+        return false;
+    home::AvCommand c;
+    copyText(c.client, client);
+    copyText(c.receiver_id, receiverId);
+    c.action = static_cast<home::AvAction>(action);
+    c.on = on;
+    c.value = value;
+    copyText(c.text, text);
+    return m->avCommands.put(c).ok();
 }
 
 bool Bus::sendPlace(const std::string &client, const PlaceRecord &place)

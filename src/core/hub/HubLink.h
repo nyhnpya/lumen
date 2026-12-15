@@ -38,6 +38,11 @@ class HubLink : public QObject
     // dusk } with today's sun times in ms (0 when the sun doesn't do it).
     Q_PROPERTY(QVariantList schedules READ schedules NOTIFY automationsChanged)
     Q_PROPERTY(QVariantMap place READ place NOTIFY automationsChanged)
+    // AV receivers the hub keeps a connection to, by name: { id, name, address, connected, power,
+    // volume (42.5), maxVolume, mute, input, soundMode, sources: [{ code, name }] }.
+    Q_PROPERTY(QVariantList receivers READ receivers NOTIFY receiversChanged)
+    // The sound modes a receiver can be asked for (codes): MOVIE, MUSIC, GAME, DIRECT, STEREO, AUTO.
+    Q_PROPERTY(QStringList soundModes READ soundModes CONSTANT)
 
 public:
     static inline const int kDefaultDomain = 157;
@@ -76,6 +81,17 @@ public:
     // @return false if the hub isn't there to keep scenes, or the send fails.
     bool sendScene(hub::SceneAction action, const hub::SceneRecord &scene, const std::vector<std::string> &rooms = {});
 
+    QVariantList receivers() const;
+    QStringList soundModes() const;
+    // Ask a receiver for something; what it reports back shows in `receivers`. @return false if
+    // the hub isn't connected or the send fails.
+    Q_INVOKABLE bool receiverPower(const QString &id, bool on);
+    Q_INVOKABLE bool receiverVolume(const QString &id, double volume);   // 0 to maxVolume, half steps
+    Q_INVOKABLE bool receiverStep(const QString &id, int direction);     // +1 up, -1 down
+    Q_INVOKABLE bool receiverMute(const QString &id, bool on);
+    Q_INVOKABLE bool receiverInput(const QString &id, const QString &code);
+    Q_INVOKABLE bool receiverSoundMode(const QString &id, const QString &mode);
+
     QVariantList schedules() const;
     QVariantMap place() const;
     // Asks the hub to add or change a schedule (by id) from a map with scheduleMap()'s keys, or to
@@ -101,11 +117,13 @@ signals:
     void removed(const QStringList &deviceIds);
     void automationsChanged();
     void scenesChanged();
+    void receiversChanged();
 
 private:
     void reopen();
     void drain();
     void save();
+    bool sendAv(const QString &id, hub::AvAction action, bool on, int32_t value, const QString &text);
 
     bool m_persistent;
     QString m_qosFile;
@@ -124,6 +142,7 @@ private:
     QHash<QString, hub::TargetRecord> m_targets;
     QHash<QString, hub::ScheduleRecord> m_schedules;
     QHash<QString, hub::SceneRecord> m_scenes;
+    QHash<QString, hub::AvReceiverRecord> m_receivers;
     hub::PlaceRecord m_place;
 };
 

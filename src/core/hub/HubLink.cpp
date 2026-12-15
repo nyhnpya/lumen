@@ -8,6 +8,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <cmath>
 
 namespace lumen {
 
@@ -101,6 +102,7 @@ void HubLink::reopen()
     m_targets.clear();
     m_schedules.clear();
     m_scenes.clear();
+    m_receivers.clear();
     m_place = {};
     m_present = false;
     m_keepsScenes = false;
@@ -122,6 +124,7 @@ void HubLink::reopen()
             m_error = text(error);
     }
     emit statusChanged();   // not removed(): the lights are still there, only the link changed
+    emit receiversChanged();
 }
 
 void HubLink::drain()
@@ -182,6 +185,12 @@ void HubLink::drain()
     for (const std::string &id : u.goneScenes)
         m_scenes.remove(text(id));
 
+    const bool receivers = !u.receivers.empty() || !u.goneReceivers.empty();
+    for (const hub::AvReceiverRecord &r : u.receivers)
+        m_receivers.insert(text(r.id), r);
+    for (const std::string &id : u.goneReceivers)
+        m_receivers.remove(text(id));
+
     const bool present = m_bus.hubPresent();
     const bool keepsScenes = m_bus.hubKeepsScenes();
     const bool statusMoved = present != m_present || keepsScenes != m_keepsScenes || !u.devices.empty() || !gone.isEmpty();
@@ -197,6 +206,8 @@ void HubLink::drain()
         emit automationsChanged();
     if (scenes)
         emit scenesChanged();
+    if (receivers || statusMoved)
+        emit receiversChanged();   // "connected" follows the hub's too
 }
 
 const hub::RoomRecord *HubLink::room(const QString &id) const
@@ -300,6 +311,80 @@ hub::ScheduleRecord HubLink::scheduleRecord(const QVariantMap &m)
     s.hasOffAt = !offKind.isEmpty();
     s.offAt = { kindOf(offKind), m.value(QStringLiteral("offAtMinutes")).toInt() };
     return s;
+}
+
+QVariantList HubLink::receivers() const
+{
+    QList<const hub::AvReceiverRecord *> list;
+    for (const hub::AvReceiverRecord &r : m_receivers)
+        list << &r;
+    std::sort(list.begin(), list.end(), [](const hub::AvReceiverRecord *a, const hub::AvReceiverRecord *b) {
+        return QString::compare(text(a->name), text(b->name), Qt::CaseInsensitive) < 0;
+    });
+    QVariantList out;
+    for (const hub::AvReceiverRecord *r : list) {
+        QVariantList sources;
+        for (const hub::AvSourceRecord &s : r->sources)
+            sources << QVariantMap{ { QStringLiteral("code"), text(s.code) }, { QStringLiteral("name"), text(s.name) } };
+        out << QVariantMap{
+            { QStringLiteral("id"), text(r->id) },
+            { QStringLiteral("name"), text(r->name) },
+            { QStringLiteral("address"), text(r->address) },
+            // As the hub last heard: with the hub gone, nothing can be asked of the receiver.
+            { QStringLiteral("connected"), r->connected && m_present },
+            { QStringLiteral("power"), r->power },
+            { QStringLiteral("volume"), r->volume / 10.0 },
+            { QStringLiteral("maxVolume"), r->maxVolume / 10.0 },
+            { QStringLiteral("mute"), r->mute },
+            { QStringLiteral("input"), text(r->input) },
+            { QStringLiteral("soundMode"), text(r->soundMode) },
+            { QStringLiteral("sources"), sources },
+        };
+    }
+    return out;
+}
+
+QStringList HubLink::soundModes() const
+{
+    return { QStringLiteral("MOVIE"), QStringLiteral("MUSIC"), QStringLiteral("GAME"), QStringLiteral("DIRECT"),
+             QStringLiteral("STEREO"), QStringLiteral("AUTO") };
+}
+
+bool HubLink::sendAv(const QString &id, hub::AvAction action, bool on, int32_t value, const QString &text)
+{
+    return m_present
+           && m_bus.sendAv(("Lumen on " + QSysInfo::machineHostName()).toStdString(), id.toStdString(), action, on, value,
+                           text.toStdString());
+}
+
+bool HubLink::receiverPower(const QString &id, bool on)
+{
+    return sendAv(id, hub::AvAction::Power, on, 0, {});
+}
+
+bool HubLink::receiverVolume(const QString &id, double volume)
+{
+    return sendAv(id, hub::AvAction::Volume, false, int32_t(std::lround(volume * 10.0)), {});
+}
+
+bool HubLink::receiverStep(const QString &id, int direction)
+{
+    return direction != 0 && sendAv(id, hub::AvAction::VolumeStep, false, direction > 0 ? 1 : -1, {});
+}
+
+bool HubLink::receiverMute(const QString &id, bool on)
+{
+    return sendAv(id, hub::AvAction::Mute, on, 0, {});
+}
+
+bool HubLink::receiverInput(const QString &id, const QString &code)
+{
+    return sendAv(id, hub::AvAction::Input, false, 0, code);
+}
+
+bool HubLink::receiverSoundMode(const QString &id, const QString &mode)
+{
+    return sendAv(id, hub::AvAction::SoundMode, false, 0, mode);
 }
 
 QVariantList HubLink::schedules() const

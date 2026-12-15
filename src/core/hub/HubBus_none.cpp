@@ -66,4 +66,9 @@ bool Bus::sendScene(const std::string &, SceneAction, const SceneRecord &, const
     return false;
 }
 
+bool Bus::sendAv(const std::string &, const std::string &, AvAction, bool, int32_t, const std::string &)
+{
+    return false;
+}
+
 } // namespace lumen::hub

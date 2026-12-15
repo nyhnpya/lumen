@@ -158,6 +158,33 @@ struct SceneRecord
 // What a scene command asks for (home.idl's SceneAction).
 enum class SceneAction : int32_t { Capture = 0, Recapture = 1, Put = 2, Remove = 3, Apply = 4 };
 
+// An AV receiver (a Denon AVR), as the hub last heard from it. Volume is on the receiver's own
+// 0-98 scale, in tenths (425: 42.5).
+struct AvSourceRecord
+{
+    std::string code;        // "SAT/CBL", "GAME1"
+    std::string name;        // the name set on the receiver ("PS4")
+};
+
+struct AvReceiverRecord
+{
+    std::string id;
+    std::string name;        // "Denon AVR-X1800H"
+    std::string address;
+    bool connected = false;  // false: the rest is as last known
+    bool power = false;
+    int32_t volume = 0;      // tenths
+    int32_t maxVolume = 980;
+    bool mute = false;
+    std::string input;       // an AvSourceRecord.code
+    std::string soundMode;   // as reported ("MULTI CH IN")
+    std::vector<AvSourceRecord> sources;
+    int64_t updated = 0;     // ms
+};
+
+// What a receiver command asks for (home.idl's AvAction).
+enum class AvAction : int32_t { Power = 0, Volume = 1, VolumeStep = 2, Mute = 3, Input = 4, SoundMode = 5 };
+
 // What arrived since the last take(): the newest of each, and what was disposed.
 struct Updates
 {
@@ -172,12 +199,14 @@ struct Updates
     std::vector<std::string> goneSchedules;
     std::vector<SceneRecord> scenes;
     std::vector<std::string> goneScenes;
+    std::vector<AvReceiverRecord> receivers;
+    std::vector<std::string> goneReceivers;
 
     bool empty() const
     {
         return devices.empty() && goneDevices.empty() && rooms.empty() && goneRooms.empty() && states.empty()
                && targets.empty() && places.empty() && schedules.empty() && goneSchedules.empty() && scenes.empty()
-               && goneScenes.empty();
+               && goneScenes.empty() && receivers.empty() && goneReceivers.empty();
     }
 };
 
@@ -225,6 +254,10 @@ public:
     // or apply a scene. The hub's answer is the Scene topic.
     bool sendScene(const std::string &client, SceneAction action, const SceneRecord &scene,
                    const std::vector<std::string> &rooms = {});
+    // Ask a receiver for something: `on` for power and mute, `value` for volume (tenths) and steps
+    // (+1, -1), `text` for an input's code or a sound mode. Its answer is the AvReceiver topic.
+    bool sendAv(const std::string &client, const std::string &receiverId, AvAction action, bool on, int32_t value,
+                const std::string &text);
 
 private:
     struct Impl;
