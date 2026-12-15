@@ -22,6 +22,8 @@ DATABUS_TYPE_NS(home, Scene, id);
 DATABUS_TYPE_NS(home, SceneCommand);
 DATABUS_TYPE_NS(home, AvReceiver, id);
 DATABUS_TYPE_NS(home, AvCommand);
+DATABUS_TYPE_NS(home, Thermostat, id);
+DATABUS_TYPE_NS(home, ThermostatCommand);
 
 namespace lumen::hub {
 
@@ -165,6 +167,28 @@ AvReceiverRecord toRecord(const home::AvReceiver &s)
     return r;
 }
 
+ThermostatRecord toRecord(const home::Thermostat &s)
+{
+    ThermostatRecord r;
+    r.id = s.id;
+    r.name = s.name;
+    r.online = s.online;
+    r.temperature = s.temperature;
+    r.humidity = s.humidity;
+    r.target = s.target;
+    r.targetLow = s.target_low;
+    r.targetHigh = s.target_high;
+    r.mode = static_cast<ThermostatMode>(s.mode);
+    r.eco = s.eco;
+    r.heating = s.heating;
+    r.cooling = s.cooling;
+    r.canHeat = s.can_heat;
+    r.canCool = s.can_cool;
+    r.scale = s.scale;
+    r.updated = s.updated;
+    return r;
+}
+
 home::Scene toSample(const SceneRecord &r)
 {
     home::Scene s;
@@ -235,6 +259,8 @@ struct Bus::Impl
         , sceneCommands(databus::writer, "home_scene_command", databus::intent::event, where)
         , receivers(databus::observer, "home_av_receiver", databus::intent::state, where)
         , avCommands(databus::writer, "home_av_command", databus::intent::event, where)
+        , thermostats(databus::observer, "home_thermostat", databus::intent::state, where)
+        , thermostatCommands(databus::writer, "home_thermostat_command", databus::intent::event, where)
     {
     }
 
@@ -251,6 +277,8 @@ struct Bus::Impl
     databus::topic<home::SceneCommand> sceneCommands;
     databus::topic<home::AvReceiver> receivers;
     databus::topic<home::AvCommand> avCommands;
+    databus::topic<home::Thermostat> thermostats;
+    databus::topic<home::ThermostatCommand> thermostatCommands;
     std::atomic<int32_t> hubReaders{ 0 };
     std::atomic<int32_t> sceneReaders{ 0 };
 };
@@ -302,6 +330,7 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->schedules);
     stored(m->scenes);
     stored(m->receivers);
+    stored(m->thermostats);
 
     // The hub is the one reader of commands: while one is matched, the hub is there.
     Impl *impl = m.get();
@@ -327,7 +356,9 @@ bool Bus::open(const Options &o, std::string *error)
                                    std::pair{ "home_scene", m->scenes.join() },
                                    std::pair{ "home_scene_command", m->sceneCommands.join() },
                                    std::pair{ "home_av_receiver", m->receivers.join() },
-                                   std::pair{ "home_av_command", m->avCommands.join() } }) {
+                                   std::pair{ "home_av_command", m->avCommands.join() },
+                                   std::pair{ "home_thermostat", m->thermostats.join() },
+                                   std::pair{ "home_thermostat_command", m->thermostatCommands.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
             close();
@@ -410,6 +441,12 @@ Updates Bus::take()
         else if (row.data().id[0] != '\0')
             u.receivers.push_back(toRecord(row.data()));
     }
+    for (const auto &row : m->thermostats.updates()) {
+        if (row.is_disposed())
+            u.goneThermostats.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.thermostats.push_back(toRecord(row.data()));
+    }
     return u;
 }
 
@@ -475,6 +512,23 @@ bool Bus::sendAv(const std::string &client, const std::string &receiverId, AvAct
     c.value = value;
     copyText(c.text, text);
     return m->avCommands.put(c).ok();
+}
+
+bool Bus::sendThermostat(const std::string &client, const std::string &thermostatId, ThermostatAction action,
+                         float target, float low, float high, ThermostatMode mode, bool eco)
+{
+    if (!m)
+        return false;
+    home::ThermostatCommand c;
+    copyText(c.client, client);
+    copyText(c.thermostat_id, thermostatId);
+    c.action = static_cast<home::ThermostatAction>(action);
+    c.target = target;
+    c.target_low = low;
+    c.target_high = high;
+    c.mode = static_cast<home::ThermostatMode>(mode);
+    c.eco = eco;
+    return m->thermostatCommands.put(c).ok();
 }
 
 bool Bus::sendPlace(const std::string &client, const PlaceRecord &place)

@@ -103,6 +103,7 @@ void HubLink::reopen()
     m_schedules.clear();
     m_scenes.clear();
     m_receivers.clear();
+    m_thermostats.clear();
     m_place = {};
     m_present = false;
     m_keepsScenes = false;
@@ -125,6 +126,7 @@ void HubLink::reopen()
     }
     emit statusChanged();   // not removed(): the lights are still there, only the link changed
     emit receiversChanged();
+    emit thermostatsChanged();
 }
 
 void HubLink::drain()
@@ -191,6 +193,12 @@ void HubLink::drain()
     for (const std::string &id : u.goneReceivers)
         m_receivers.remove(text(id));
 
+    const bool thermostats = !u.thermostats.empty() || !u.goneThermostats.empty();
+    for (const hub::ThermostatRecord &t : u.thermostats)
+        m_thermostats.insert(text(t.id), t);
+    for (const std::string &id : u.goneThermostats)
+        m_thermostats.remove(text(id));
+
     const bool present = m_bus.hubPresent();
     const bool keepsScenes = m_bus.hubKeepsScenes();
     const bool statusMoved = present != m_present || keepsScenes != m_keepsScenes || !u.devices.empty() || !gone.isEmpty();
@@ -208,6 +216,8 @@ void HubLink::drain()
         emit scenesChanged();
     if (receivers || statusMoved)
         emit receiversChanged();   // "connected" follows the hub's too
+    if (thermostats || statusMoved)
+        emit thermostatsChanged();
 }
 
 const hub::RoomRecord *HubLink::room(const QString &id) const
@@ -385,6 +395,72 @@ bool HubLink::receiverInput(const QString &id, const QString &code)
 bool HubLink::receiverSoundMode(const QString &id, const QString &mode)
 {
     return sendAv(id, hub::AvAction::SoundMode, false, 0, mode);
+}
+
+QVariantList HubLink::thermostats() const
+{
+    static const char *const modes[] = { "off", "heat", "cool", "heat-cool" };
+    QList<const hub::ThermostatRecord *> list;
+    for (const hub::ThermostatRecord &t : m_thermostats)
+        list << &t;
+    std::sort(list.begin(), list.end(), [](const hub::ThermostatRecord *a, const hub::ThermostatRecord *b) {
+        return QString::compare(text(a->name), text(b->name), Qt::CaseInsensitive) < 0;
+    });
+    QVariantList out;
+    for (const hub::ThermostatRecord *t : list) {
+        const int mode = std::clamp(int(t->mode), 0, 3);
+        out << QVariantMap{
+            { QStringLiteral("id"), text(t->id) },
+            { QStringLiteral("name"), text(t->name) },
+            // As the hub last heard: with the hub gone, nothing can be asked of it.
+            { QStringLiteral("online"), t->online && m_present },
+            { QStringLiteral("temperature"), double(t->temperature) },
+            { QStringLiteral("humidity"), double(t->humidity) },
+            { QStringLiteral("target"), double(t->target) },
+            { QStringLiteral("targetLow"), double(t->targetLow) },
+            { QStringLiteral("targetHigh"), double(t->targetHigh) },
+            { QStringLiteral("mode"), QString::fromLatin1(modes[mode]) },
+            { QStringLiteral("eco"), t->eco },
+            { QStringLiteral("heating"), t->heating },
+            { QStringLiteral("cooling"), t->cooling },
+            { QStringLiteral("canHeat"), t->canHeat },
+            { QStringLiteral("canCool"), t->canCool },
+            { QStringLiteral("scale"), t->scale == "F" ? QStringLiteral("F") : QStringLiteral("C") },
+        };
+    }
+    return out;
+}
+
+bool HubLink::sendThermostat(const QString &id, hub::ThermostatAction action, double target, double low, double high,
+                             hub::ThermostatMode mode, bool eco)
+{
+    return m_present
+           && m_bus.sendThermostat(("Lumen on " + QSysInfo::machineHostName()).toStdString(), id.toStdString(), action,
+                                   float(target), float(low), float(high), mode, eco);
+}
+
+bool HubLink::thermostatTarget(const QString &id, double celsius)
+{
+    return sendThermostat(id, hub::ThermostatAction::Target, celsius, 0, 0, hub::ThermostatMode::Off, false);
+}
+
+bool HubLink::thermostatRange(const QString &id, double low, double high)
+{
+    return sendThermostat(id, hub::ThermostatAction::Range, 0, low, high, hub::ThermostatMode::Off, false);
+}
+
+bool HubLink::thermostatMode(const QString &id, const QString &mode)
+{
+    const hub::ThermostatMode m = mode == QLatin1String("heat")        ? hub::ThermostatMode::Heat
+                                  : mode == QLatin1String("cool")      ? hub::ThermostatMode::Cool
+                                  : mode == QLatin1String("heat-cool") ? hub::ThermostatMode::HeatCool
+                                                                       : hub::ThermostatMode::Off;
+    return sendThermostat(id, hub::ThermostatAction::Mode, 0, 0, 0, m, false);
+}
+
+bool HubLink::thermostatEco(const QString &id, bool eco)
+{
+    return sendThermostat(id, hub::ThermostatAction::Eco, 0, 0, 0, hub::ThermostatMode::Off, eco);
 }
 
 QVariantList HubLink::schedules() const

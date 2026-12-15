@@ -185,6 +185,32 @@ struct AvReceiverRecord
 // What a receiver command asks for (home.idl's AvAction).
 enum class AvAction : int32_t { Power = 0, Volume = 1, VolumeStep = 2, Mute = 3, Input = 4, SoundMode = 5 };
 
+// A thermostat (a Nest), as last reported. Temperatures in °C; `scale` is how it shows them.
+enum class ThermostatMode : int32_t { Off = 0, Heat = 1, Cool = 2, HeatCool = 3 };
+
+struct ThermostatRecord
+{
+    std::string id;
+    std::string name;
+    bool online = false;
+    float temperature = 0;
+    float humidity = -1;     // percent; < 0 unknown
+    float target = 0;
+    float targetLow = 0;
+    float targetHigh = 0;
+    ThermostatMode mode = ThermostatMode::Off;
+    bool eco = false;
+    bool heating = false;
+    bool cooling = false;
+    bool canHeat = false;
+    bool canCool = false;
+    std::string scale;       // "C" or "F"
+    int64_t updated = 0;
+};
+
+// What a thermostat command asks for (home.idl's ThermostatAction).
+enum class ThermostatAction : int32_t { Target = 0, Range = 1, Mode = 2, Eco = 3 };
+
 // What arrived since the last take(): the newest of each, and what was disposed.
 struct Updates
 {
@@ -201,12 +227,15 @@ struct Updates
     std::vector<std::string> goneScenes;
     std::vector<AvReceiverRecord> receivers;
     std::vector<std::string> goneReceivers;
+    std::vector<ThermostatRecord> thermostats;
+    std::vector<std::string> goneThermostats;
 
     bool empty() const
     {
         return devices.empty() && goneDevices.empty() && rooms.empty() && goneRooms.empty() && states.empty()
                && targets.empty() && places.empty() && schedules.empty() && goneSchedules.empty() && scenes.empty()
-               && goneScenes.empty() && receivers.empty() && goneReceivers.empty();
+               && goneScenes.empty() && receivers.empty() && goneReceivers.empty() && thermostats.empty()
+               && goneThermostats.empty();
     }
 };
 
@@ -258,6 +287,10 @@ public:
     // (+1, -1), `text` for an input's code or a sound mode. Its answer is the AvReceiver topic.
     bool sendAv(const std::string &client, const std::string &receiverId, AvAction action, bool on, int32_t value,
                 const std::string &text);
+    // Ask a thermostat for something: a target (°C), a heat-cool range, a mode, or eco. Its answer is
+    // the Thermostat topic.
+    bool sendThermostat(const std::string &client, const std::string &thermostatId, ThermostatAction action,
+                        float target, float low, float high, ThermostatMode mode, bool eco);
 
 private:
     struct Impl;

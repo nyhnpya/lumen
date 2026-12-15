@@ -47,6 +47,8 @@ qt_add_qml_module(lumen
         qml/PacketLogPanel.qml
         qml/SettingsView.qml
         qml/RemoteView.qml
+        qml/RoundButton.qml
+        qml/ClimateView.qml
         qml/ScenesView.qml
         qml/SceneCard.qml
         qml/SetupNetworks.qml

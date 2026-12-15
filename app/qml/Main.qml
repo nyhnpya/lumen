@@ -55,6 +55,9 @@ ApplicationWindow {
         AutomationsView {
             narrow: window.narrow
         }
+        ClimateView {
+            narrow: window.narrow
+        }
         RemoteView {
             narrow: window.narrow
         }
@@ -65,7 +68,7 @@ ApplicationWindow {
         AuditView {
             narrow: window.narrow
             onOpenInWorkbench: device => {
-                rail.current = 4
+                rail.current = 5
                 workbench.show(device)
             }
         }
@@ -79,7 +82,7 @@ ApplicationWindow {
         narrow: window.narrow
         onOpenInWorkbench: device => {
             close()
-            rail.current = 4
+            rail.current = 5
             workbench.show(device)
         }
     }

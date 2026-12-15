@@ -12,6 +12,7 @@ Rectangle {
         { name: "Home", icon: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" },
         { name: "Scenes", icon: "M12 9a4 4 0 1 0-8 0a4 4 0 1 0 8 0M20 9a4 4 0 1 0-8 0a4 4 0 1 0 8 0M16 15a4 4 0 1 0-8 0a4 4 0 1 0 8 0" },
         { name: "Automations", icon: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0" },
+        { name: "Climate", icon: "M10 14.5V5a2 2 0 1 1 4 0v9.5a4 4 0 1 1-4 0zM12 17.5v-6" },
         { name: "Remote", icon: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 7.5v.01M10 12h4M12 10v4M10 17h.01M14 17h.01" },
         { name: "Workbench", icon: "M4 17l5-5-5-5M12 19h8" },
         { name: "Audit", icon: "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4" },
@@ -62,6 +63,9 @@ Rectangle {
                 height: 54
                 focusPolicy: Qt.StrongFocus
                 Accessible.name: modelData.name
+                ToolTip.visible: rail.narrow && items.itemWidth < 56 && hovered
+                ToolTip.text: modelData.name
+                ToolTip.delay: 500
                 onClicked: rail.current = index
 
                 background: Rectangle {
@@ -71,13 +75,15 @@ Rectangle {
                 }
                 contentItem: Column {
                     spacing: 4
-                    topPadding: 8
+                    topPadding: rail.narrow && items.itemWidth < 56 ? 15 : 8
                     Icon {
                         anchors.horizontalCenter: parent.horizontalCenter
                         path: item.modelData.icon
                         color: item.active ? Theme.accent : item.hovered ? Theme.text : Theme.muted
                     }
                     Text {
+                        // Too tight for words (a narrow bar of many sections): icons only.
+                        visible: !rail.narrow || items.itemWidth >= 56
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: item.modelData.name
                         color: item.active ? Theme.accent : item.hovered ? Theme.text : Theme.muted

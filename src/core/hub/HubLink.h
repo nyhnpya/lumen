@@ -43,6 +43,10 @@ class HubLink : public QObject
     Q_PROPERTY(QVariantList receivers READ receivers NOTIFY receiversChanged)
     // The sound modes a receiver can be asked for (codes): MOVIE, MUSIC, GAME, DIRECT, STEREO, AUTO.
     Q_PROPERTY(QStringList soundModes READ soundModes CONSTANT)
+    // Thermostats the hub reaches (Nest), by name: { id, name, online, temperature, humidity, target,
+    // targetLow, targetHigh (°C), mode ("off", "heat", "cool", "heat-cool"), eco, heating, cooling,
+    // canHeat, canCool, scale ("C" or "F") }.
+    Q_PROPERTY(QVariantList thermostats READ thermostats NOTIFY thermostatsChanged)
 
 public:
     static inline const int kDefaultDomain = 157;
@@ -92,6 +96,14 @@ public:
     Q_INVOKABLE bool receiverInput(const QString &id, const QString &code);
     Q_INVOKABLE bool receiverSoundMode(const QString &id, const QString &mode);
 
+    QVariantList thermostats() const;
+    // Ask a thermostat for something (°C); what it reports back shows in `thermostats`.
+    // @return false if the hub isn't connected or the send fails.
+    Q_INVOKABLE bool thermostatTarget(const QString &id, double celsius);
+    Q_INVOKABLE bool thermostatRange(const QString &id, double low, double high);
+    Q_INVOKABLE bool thermostatMode(const QString &id, const QString &mode);
+    Q_INVOKABLE bool thermostatEco(const QString &id, bool eco);
+
     QVariantList schedules() const;
     QVariantMap place() const;
     // Asks the hub to add or change a schedule (by id) from a map with scheduleMap()'s keys, or to
@@ -118,12 +130,15 @@ signals:
     void automationsChanged();
     void scenesChanged();
     void receiversChanged();
+    void thermostatsChanged();
 
 private:
     void reopen();
     void drain();
     void save();
     bool sendAv(const QString &id, hub::AvAction action, bool on, int32_t value, const QString &text);
+    bool sendThermostat(const QString &id, hub::ThermostatAction action, double target, double low, double high,
+                        hub::ThermostatMode mode, bool eco);
 
     bool m_persistent;
     QString m_qosFile;
@@ -143,6 +158,7 @@ private:
     QHash<QString, hub::ScheduleRecord> m_schedules;
     QHash<QString, hub::SceneRecord> m_scenes;
     QHash<QString, hub::AvReceiverRecord> m_receivers;
+    QHash<QString, hub::ThermostatRecord> m_thermostats;
     hub::PlaceRecord m_place;
 };
 
