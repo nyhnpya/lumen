@@ -24,6 +24,8 @@ DATABUS_TYPE_NS(home, AvReceiver, id);
 DATABUS_TYPE_NS(home, AvCommand);
 DATABUS_TYPE_NS(home, Thermostat, id);
 DATABUS_TYPE_NS(home, ThermostatCommand);
+DATABUS_TYPE_NS(home, Tv, id);
+DATABUS_TYPE_NS(home, TvCommand);
 
 namespace lumen::hub {
 
@@ -189,6 +191,25 @@ ThermostatRecord toRecord(const home::Thermostat &s)
     return r;
 }
 
+TvRecord toRecord(const home::Tv &s)
+{
+    TvRecord r;
+    r.id = s.id;
+    r.kind = s.kind;
+    r.name = s.name;
+    r.model = s.model;
+    r.address = s.address;
+    r.pairing = static_cast<TvPairing>(s.pairing);
+    r.connected = s.connected;
+    r.power = static_cast<TvPower>(s.power);
+    r.canWake = s.can_wake;
+    for (uint32_t i = 0; i < s.apps.length; ++i)
+        r.apps.push_back({ s.apps.data[i].id, s.apps.data[i].name });
+    r.app = s.app;
+    r.updated = s.updated;
+    return r;
+}
+
 home::Scene toSample(const SceneRecord &r)
 {
     home::Scene s;
@@ -261,6 +282,8 @@ struct Bus::Impl
         , avCommands(databus::writer, "home_av_command", databus::intent::event, where)
         , thermostats(databus::observer, "home_thermostat", databus::intent::state, where)
         , thermostatCommands(databus::writer, "home_thermostat_command", databus::intent::event, where)
+        , tvs(databus::observer, "home_tv", databus::intent::state, where)
+        , tvCommands(databus::writer, "home_tv_command", databus::intent::event, where)
     {
     }
 
@@ -279,6 +302,8 @@ struct Bus::Impl
     databus::topic<home::AvCommand> avCommands;
     databus::topic<home::Thermostat> thermostats;
     databus::topic<home::ThermostatCommand> thermostatCommands;
+    databus::topic<home::Tv> tvs;
+    databus::topic<home::TvCommand> tvCommands;
     std::atomic<int32_t> hubReaders{ 0 };
     std::atomic<int32_t> sceneReaders{ 0 };
 };
@@ -331,6 +356,7 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->scenes);
     stored(m->receivers);
     stored(m->thermostats);
+    stored(m->tvs);
 
     // The hub is the one reader of commands: while one is matched, the hub is there.
     Impl *impl = m.get();
@@ -358,7 +384,9 @@ bool Bus::open(const Options &o, std::string *error)
                                    std::pair{ "home_av_receiver", m->receivers.join() },
                                    std::pair{ "home_av_command", m->avCommands.join() },
                                    std::pair{ "home_thermostat", m->thermostats.join() },
-                                   std::pair{ "home_thermostat_command", m->thermostatCommands.join() } }) {
+                                   std::pair{ "home_thermostat_command", m->thermostatCommands.join() },
+                                   std::pair{ "home_tv", m->tvs.join() },
+                                   std::pair{ "home_tv_command", m->tvCommands.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
             close();
@@ -447,6 +475,12 @@ Updates Bus::take()
         else if (row.data().id[0] != '\0')
             u.thermostats.push_back(toRecord(row.data()));
     }
+    for (const auto &row : m->tvs.updates()) {
+        if (row.is_disposed())
+            u.goneTvs.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.tvs.push_back(toRecord(row.data()));
+    }
     return u;
 }
 
@@ -529,6 +563,19 @@ bool Bus::sendThermostat(const std::string &client, const std::string &thermosta
     c.mode = static_cast<home::ThermostatMode>(mode);
     c.eco = eco;
     return m->thermostatCommands.put(c).ok();
+}
+
+bool Bus::sendTv(const std::string &client, const std::string &tvId, TvAction action, bool on, const std::string &text)
+{
+    if (!m)
+        return false;
+    home::TvCommand c;
+    copyText(c.client, client);
+    copyText(c.tv_id, tvId);
+    c.action = static_cast<home::TvAction>(action);
+    c.on = on;
+    copyText(c.text, text);
+    return m->tvCommands.put(c).ok();
 }
 
 bool Bus::sendPlace(const std::string &client, const PlaceRecord &place)

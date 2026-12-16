@@ -47,6 +47,10 @@ class HubLink : public QObject
     // targetLow, targetHigh (°C), mode ("off", "heat", "cool", "heat-cool"), eco, heating, cooling,
     // canHeat, canCool, scale ("C" or "F") }.
     Q_PROPERTY(QVariantList thermostats READ thermostats NOTIFY thermostatsChanged)
+    // TVs the hub controls (a Samsung), by name: { id, name, model, pairing ("unpaired", "pairing",
+    // "paired", "denied"), connected (keys and apps go through), power ("off", "standby", "on"),
+    // canWake, apps: [{ id, name }], app (the id on screen, or "") }.
+    Q_PROPERTY(QVariantList tvs READ tvs NOTIFY tvsChanged)
 
 public:
     static inline const int kDefaultDomain = 157;
@@ -104,6 +108,18 @@ public:
     Q_INVOKABLE bool thermostatMode(const QString &id, const QString &mode);
     Q_INVOKABLE bool thermostatEco(const QString &id, bool eco);
 
+    QVariantList tvs() const;
+    // Ask a TV for something; what it does shows in `tvs`. Keys: up, down, left, right, select,
+    // back, home, menu, volumeUp, volumeDown, mute, play, pause, stop, rewind, forward, channelUp,
+    // channelDown, info, source. Inputs: HDMI1 to HDMI4. @return false if the hub isn't connected
+    // or the send fails.
+    Q_INVOKABLE bool tvPower(const QString &id, bool on);
+    Q_INVOKABLE bool tvKey(const QString &id, const QString &key);
+    Q_INVOKABLE bool tvApp(const QString &id, const QString &appId);
+    Q_INVOKABLE bool tvInput(const QString &id, const QString &input);
+    Q_INVOKABLE bool tvPair(const QString &id);
+    Q_INVOKABLE bool tvForget(const QString &id);
+
     QVariantList schedules() const;
     QVariantMap place() const;
     // Asks the hub to add or change a schedule (by id) from a map with scheduleMap()'s keys, or to
@@ -131,6 +147,7 @@ signals:
     void scenesChanged();
     void receiversChanged();
     void thermostatsChanged();
+    void tvsChanged();
 
 private:
     void reopen();
@@ -139,6 +156,7 @@ private:
     bool sendAv(const QString &id, hub::AvAction action, bool on, int32_t value, const QString &text);
     bool sendThermostat(const QString &id, hub::ThermostatAction action, double target, double low, double high,
                         hub::ThermostatMode mode, bool eco);
+    bool sendTv(const QString &id, hub::TvAction action, bool on, const QString &text);
 
     bool m_persistent;
     QString m_qosFile;
@@ -159,6 +177,7 @@ private:
     QHash<QString, hub::SceneRecord> m_scenes;
     QHash<QString, hub::AvReceiverRecord> m_receivers;
     QHash<QString, hub::ThermostatRecord> m_thermostats;
+    QHash<QString, hub::TvRecord> m_tvs;
     hub::PlaceRecord m_place;
 };
 

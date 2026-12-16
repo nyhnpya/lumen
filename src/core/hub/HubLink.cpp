@@ -104,6 +104,7 @@ void HubLink::reopen()
     m_scenes.clear();
     m_receivers.clear();
     m_thermostats.clear();
+    m_tvs.clear();
     m_place = {};
     m_present = false;
     m_keepsScenes = false;
@@ -127,6 +128,7 @@ void HubLink::reopen()
     emit statusChanged();   // not removed(): the lights are still there, only the link changed
     emit receiversChanged();
     emit thermostatsChanged();
+    emit tvsChanged();
 }
 
 void HubLink::drain()
@@ -199,6 +201,12 @@ void HubLink::drain()
     for (const std::string &id : u.goneThermostats)
         m_thermostats.remove(text(id));
 
+    const bool tvs = !u.tvs.empty() || !u.goneTvs.empty();
+    for (const hub::TvRecord &t : u.tvs)
+        m_tvs.insert(text(t.id), t);
+    for (const std::string &id : u.goneTvs)
+        m_tvs.remove(text(id));
+
     const bool present = m_bus.hubPresent();
     const bool keepsScenes = m_bus.hubKeepsScenes();
     const bool statusMoved = present != m_present || keepsScenes != m_keepsScenes || !u.devices.empty() || !gone.isEmpty();
@@ -218,6 +226,8 @@ void HubLink::drain()
         emit receiversChanged();   // "connected" follows the hub's too
     if (thermostats || statusMoved)
         emit thermostatsChanged();
+    if (tvs || statusMoved)
+        emit tvsChanged();
 }
 
 const hub::RoomRecord *HubLink::room(const QString &id) const
@@ -461,6 +471,74 @@ bool HubLink::thermostatMode(const QString &id, const QString &mode)
 bool HubLink::thermostatEco(const QString &id, bool eco)
 {
     return sendThermostat(id, hub::ThermostatAction::Eco, 0, 0, 0, hub::ThermostatMode::Off, eco);
+}
+
+QVariantList HubLink::tvs() const
+{
+    static const char *const pairings[] = { "unpaired", "pairing", "paired", "denied" };
+    static const char *const powers[] = { "off", "standby", "on" };
+    QList<const hub::TvRecord *> list;
+    for (const hub::TvRecord &t : m_tvs)
+        list << &t;
+    std::sort(list.begin(), list.end(), [](const hub::TvRecord *a, const hub::TvRecord *b) {
+        return QString::compare(text(a->name), text(b->name), Qt::CaseInsensitive) < 0;
+    });
+    QVariantList out;
+    for (const hub::TvRecord *t : list) {
+        QVariantList apps;
+        for (const hub::TvAppRecord &a : t->apps)
+            apps << QVariantMap{ { QStringLiteral("id"), text(a.id) }, { QStringLiteral("name"), text(a.name) } };
+        out << QVariantMap{
+            { QStringLiteral("id"), text(t->id) },
+            { QStringLiteral("name"), text(t->name) },
+            { QStringLiteral("model"), text(t->model) },
+            { QStringLiteral("pairing"), QString::fromLatin1(pairings[std::clamp(int(t->pairing), 0, 3)]) },
+            // As the hub last heard: with the hub gone, nothing can be asked of the TV.
+            { QStringLiteral("connected"), t->connected && m_present },
+            { QStringLiteral("power"), QString::fromLatin1(powers[std::clamp(int(t->power), 0, 2)]) },
+            { QStringLiteral("canWake"), t->canWake },
+            { QStringLiteral("apps"), apps },
+            { QStringLiteral("app"), text(t->app) },
+        };
+    }
+    return out;
+}
+
+bool HubLink::sendTv(const QString &id, hub::TvAction action, bool on, const QString &text)
+{
+    return m_present
+           && m_bus.sendTv(("Lumen on " + QSysInfo::machineHostName()).toStdString(), id.toStdString(), action, on,
+                           text.toStdString());
+}
+
+bool HubLink::tvPower(const QString &id, bool on)
+{
+    return sendTv(id, hub::TvAction::Power, on, QString());
+}
+
+bool HubLink::tvKey(const QString &id, const QString &key)
+{
+    return sendTv(id, hub::TvAction::Key, false, key);
+}
+
+bool HubLink::tvApp(const QString &id, const QString &appId)
+{
+    return sendTv(id, hub::TvAction::App, false, appId);
+}
+
+bool HubLink::tvInput(const QString &id, const QString &input)
+{
+    return sendTv(id, hub::TvAction::Input, false, input);
+}
+
+bool HubLink::tvPair(const QString &id)
+{
+    return sendTv(id, hub::TvAction::Pair, false, QString());
+}
+
+bool HubLink::tvForget(const QString &id)
+{
+    return sendTv(id, hub::TvAction::Forget, false, QString());
 }
 
 QVariantList HubLink::schedules() const

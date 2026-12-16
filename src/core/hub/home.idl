@@ -10,7 +10,8 @@
 // src/hub.c), home_place and home_schedule (src/automation.c); and from clients to the hub,
 // home_light_command, home_schedule_command and home_place_command. AV receivers: home_av_receiver
 // (published by lumen-hub, src/receiver.c) and home_av_command (from clients). Thermostats:
-// home_thermostat (src/nest.c) and home_thermostat_command. DeviceSpec, PowerModel,
+// home_thermostat (src/nest.c) and home_thermostat_command. TVs: home_tv (src/tv.c) and
+// home_tv_command. DeviceSpec, PowerModel,
 // PowerSample and EnergyHour are next.
 //
 // Ids: a LIFX light is "lifx-" and its serial in hex ("lifx-d073d5123456"); a LIFX group (room)
@@ -397,6 +398,69 @@ module home
         float target_high;
         ThermostatMode mode;
         boolean eco;
+    };
+
+    // ---- TV ----------------------------------------------------------------------------------
+
+    enum TvPower
+    {
+        TV_OFF,                         // not answering: off, or off the network
+        TV_STANDBY,                     // answering, screen off
+        TV_ON
+    };
+
+    enum TvPairing
+    {
+        TV_UNPAIRED,
+        TV_PAIRING,                     // the TV is asking whether to allow the hub
+        TV_PAIRED,
+        TV_DENIED                       // the last pairing ended without the TV allowing it
+    };
+
+    // An app on the TV, of those the hub knows.
+    struct TvApp
+    {
+        string<32> id;                  // the TV's ("3201907018807")
+        string<32> name;                // "Netflix"
+    };
+
+    // A TV (a Samsung), as last reported.
+    struct Tv
+    {
+        @key string<64> id;
+        string<32> kind;                // "samsung"
+        string<64> name;                // as the TV calls itself ("65\" OLED")
+        string<64> model;
+        string<64> address;
+        TvPairing pairing;
+        boolean connected;              // the remote channel is open: keys and apps go through
+        TvPower power;
+        boolean can_wake;               // the hub can turn it on from off (it knows the TV's MAC)
+        sequence<TvApp, 16> apps;       // installed
+        string<32> app;                 // TvApp.id on screen; "" none, or one the hub doesn't know
+        long long updated;              // ms
+    };
+
+    enum TvAction
+    {
+        TV_POWER,                       // `on`
+        TV_KEY,                         // `text`: up, down, left, right, select, back, home, menu,
+                                        // volumeUp, volumeDown, mute, play, pause, stop, rewind,
+                                        // forward, channelUp, channelDown, info, source
+        TV_APP,                         // `text`: a TvApp.id
+        TV_INPUT,                       // `text`: HDMI1 to HDMI4
+        TV_PAIR,                        // ask the TV to allow the hub (it must be on)
+        TV_FORGET                       // forget the pairing
+    };
+
+    // A client asking a TV for something. An event; the outcome is the Tv topic.
+    struct TvCommand
+    {
+        string<64> client;
+        string<64> tv_id;               // Tv.id
+        TvAction action;
+        boolean on;
+        string<32> text;
     };
 
     // ---- Energy ------------------------------------------------------------------------------

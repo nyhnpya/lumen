@@ -3,15 +3,17 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import LumenApp
 
-// Remote: the AV receiver Lumen Hub keeps a connection to (a Denon AVR). Power, volume, mute, the
-// input and the sound mode. What shows is what the receiver last reported, whoever changed it (its
-// own remote too); a button asks the hub, over DDS, and the receiver's answer redraws it. The hub's
+// Remote: the TV (a Samsung) and the AV receiver (a Denon AVR) Lumen Hub keeps connections to. The
+// TV: power, pairing, its apps, a d-pad, playback, volume and inputs. The receiver: power, volume,
+// mute, the input and the sound mode. What shows is what each last reported, whoever changed it
+// (their own remotes too); a button asks the hub, over DDS, and the answer redraws it. The hub's
 // web page has the same Remote.
 Flickable {
     id: view
 
     property bool narrow: false
     readonly property var receivers: App.hub.receivers
+    readonly property var tvs: App.hub.tvs
 
     contentWidth: width
     contentHeight: column.implicitHeight + topMargin + bottomMargin
@@ -42,7 +44,7 @@ Flickable {
             Layout.fillWidth: true
             spacing: 4
             Text {
-                text: "AV RECEIVER · THROUGH LUMEN HUB"
+                text: "TV AND RECEIVER · THROUGH LUMEN HUB"
                 color: Theme.muted
                 font.family: Theme.fontBody
                 font.pixelSize: Theme.sizeEyebrow
@@ -61,7 +63,7 @@ Flickable {
         // Nothing to show: say why.
         Panel {
             Layout.fillWidth: true
-            visible: view.receivers.length === 0
+            visible: view.receivers.length === 0 && view.tvs.length === 0
             Text {
                 width: parent.width
                 wrapMode: Text.Wrap
@@ -69,11 +71,257 @@ Flickable {
                       ? "The Remote works through Lumen Hub. Turn on Settings › Lumen Hub to use it."
                       : !App.hub.connected
                       ? "The Remote works through Lumen Hub. It will show here as soon as Lumen can reach the hub."
-                      : "Lumen Hub has no receiver set up. Put its address in the hub's config.json as "
-                        + "\"receiverAddress\" and restart the hub."
+                      : "Lumen Hub has no TV or receiver set up. Put their addresses in the hub's config.json "
+                        + "as \"tvAddress\" and \"receiverAddress\" and restart the hub."
                 color: Theme.muted
                 font.family: Theme.fontBody
                 font.pixelSize: Theme.sizeBody
+            }
+        }
+
+        // The TV.
+        Repeater {
+            model: view.tvs
+
+            delegate: Rectangle {
+                id: tv
+
+                required property var modelData
+                readonly property var t: modelData
+                readonly property bool paired: t.pairing === "paired"
+                readonly property bool on: t.power === "on"
+                readonly property bool live: t.connected
+                readonly property var showing: t.apps.find(a => a.id === t.app)
+
+                function key(name) { App.hub.tvKey(t.id, name) }
+
+                Layout.fillWidth: true
+                implicitHeight: tvBody.implicitHeight + 44
+                radius: Theme.radiusLg
+                color: Theme.alpha(Theme.surface, 0.92)
+                border.color: Theme.line
+
+                ColumnLayout {
+                    id: tvBody
+                    x: 22
+                    y: 22
+                    width: parent.width - 44
+                    spacing: 22
+
+                    // Name, what it's showing, and power.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 14
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 3
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: tv.t.name
+                                color: Theme.text
+                                font.family: Theme.fontDisplay
+                                font.pixelSize: Theme.sizeH2
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                text: !App.hub.connected ? "Lumen can't reach Lumen Hub."
+                                      : tv.t.power === "off"
+                                      ? (tv.t.canWake ? "Off" : "Off. Once the hub has seen it on, it can turn it on too.")
+                                      : tv.t.power === "standby" ? "Standby"
+                                      : tv.showing ? "On · " + tv.showing.name : "On"
+                                color: App.hub.connected ? Theme.muted : Theme.crit
+                                font.family: Theme.fontBody
+                                font.pixelSize: Theme.sizeSmall
+                            }
+                        }
+                        RoundButton {
+                            size: 52
+                            enabled: App.hub.connected
+                                     && (tv.on ? tv.live : (tv.t.canWake || (tv.t.power === "standby" && tv.paired)))
+                            lit: tv.on
+                            accessibleName: tv.on ? "Turn off" : "Turn on"
+                            iconPath: "M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"
+                            onClicked: App.hub.tvPower(tv.t.id, !tv.on)
+                        }
+                    }
+
+                    // Not paired yet: the TV has to allow the hub first.
+                    Rectangle {
+                        Layout.fillWidth: true
+                        visible: !tv.paired
+                        implicitHeight: pairRow.implicitHeight + 28
+                        radius: Theme.radiusMd
+                        color: "transparent"
+                        border.color: Theme.lineStrong
+                        RowLayout {
+                            id: pairRow
+                            x: 16
+                            y: 14
+                            width: parent.width - 32
+                            spacing: 16
+                            Text {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: tv.t.pairing === "pairing"
+                                      ? "Look at the TV: it's asking whether to allow Lumen Hub. Choose Allow."
+                                      : tv.t.pairing === "denied"
+                                      ? "The TV didn't allow Lumen Hub, or nobody answered in time."
+                                      : "Lumen Hub isn't paired with this TV yet. With the TV on, choose Pair, then "
+                                        + "choose Allow on the TV."
+                                color: tv.t.pairing === "denied" ? Theme.crit : Theme.muted
+                                font.family: Theme.fontBody
+                                font.pixelSize: Theme.sizeBody
+                            }
+                            LumenButton {
+                                visible: tv.t.pairing !== "pairing"
+                                enabled: App.hub.connected && tv.on
+                                kind: "primary"
+                                text: tv.t.pairing === "denied" ? "Try again" : "Pair"
+                                onClicked: App.hub.tvPair(tv.t.id)
+                            }
+                        }
+                    }
+
+                    // Apps it has, of those the hub knows; the one on screen is lit.
+                    Column {
+                        Layout.fillWidth: true
+                        visible: tv.paired && tv.t.apps.length > 0
+                        spacing: 10
+                        opacity: tv.live ? 1 : 0.45
+                        Text {
+                            text: "APPS"
+                            color: Theme.muted
+                            font.family: Theme.fontBody
+                            font.pixelSize: Theme.sizeEyebrow
+                            font.letterSpacing: 1.4
+                        }
+                        GridLayout {
+                            width: parent.width
+                            columns: Math.max(2, Math.floor((width + 8) / (view.narrow ? 140 : 150)))
+                            rowSpacing: 8
+                            columnSpacing: 8
+                            Repeater {
+                                model: tv.t.apps
+                                delegate: AbstractButton {
+                                    id: app
+                                    required property var modelData
+                                    readonly property bool chosen: modelData.id === tv.t.app
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 100
+                                    Layout.minimumWidth: 0
+                                    implicitHeight: 44
+                                    enabled: tv.live
+                                    focusPolicy: Qt.StrongFocus
+                                    Accessible.name: modelData.name
+                                    onClicked: App.hub.tvApp(tv.t.id, modelData.id)
+                                    background: Rectangle {
+                                        radius: Theme.radiusMd
+                                        color: app.chosen ? Theme.accentWash : app.down ? Theme.line : "transparent"
+                                        border.color: app.chosen ? Theme.accent : app.hovered ? Theme.lineHover : Theme.lineStrong
+                                        FocusRing { target: app; radius: Theme.radiusMd }
+                                    }
+                                    contentItem: Text {
+                                        leftPadding: 14
+                                        rightPadding: 10
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideRight
+                                        text: app.modelData.name
+                                        color: app.chosen ? Theme.accent : Theme.text
+                                        font.family: Theme.fontBody
+                                        font.pixelSize: Theme.sizeBody
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // The remote: a d-pad, then Back, Home, Menu; playback; volume.
+                    Flow {
+                        Layout.fillWidth: true
+                        visible: tv.paired
+                        spacing: 36
+                        opacity: tv.live ? 1 : 0.45
+
+                        Grid {
+                            columns: 3
+                            spacing: 6
+                            Item { width: 56; height: 56 }
+                            RoundButton { size: 56; enabled: tv.live; accessibleName: "Up"; iconPath: "M6 15l6-6 6 6"; onClicked: tv.key("up") }
+                            Item { width: 56; height: 56 }
+                            RoundButton { size: 56; enabled: tv.live; accessibleName: "Left"; iconPath: "M15 6l-6 6 6 6"; onClicked: tv.key("left") }
+                            RoundButton { size: 56; enabled: tv.live; lit: true; accessibleName: "OK"; label: "OK"; onClicked: tv.key("select") }
+                            RoundButton { size: 56; enabled: tv.live; accessibleName: "Right"; iconPath: "M9 6l6 6-6 6"; onClicked: tv.key("right") }
+                            Item { width: 56; height: 56 }
+                            RoundButton { size: 56; enabled: tv.live; accessibleName: "Down"; iconPath: "M6 9l6 6 6-6"; onClicked: tv.key("down") }
+                            Item { width: 56; height: 56 }
+                        }
+
+                        Column {
+                            spacing: 10
+                            Row {
+                                spacing: 8
+                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Back"; iconPath: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"; onClicked: tv.key("back") }
+                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Home"; iconPath: "M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10"; onClicked: tv.key("home") }
+                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Settings menu"; iconPath: "M4 7h16M4 12h16M4 17h16"; onClicked: tv.key("menu") }
+                            }
+                            Row {
+                                spacing: 8
+                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Rewind"; iconPath: "M11 6l-7 6 7 6zM20 6l-7 6 7 6z"; onClicked: tv.key("rewind") }
+                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Play"; iconPath: "M7 5l12 7-12 7z"; onClicked: tv.key("play") }
+                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Pause"; iconPath: "M8 5v14M16 5v14"; onClicked: tv.key("pause") }
+                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Fast forward"; iconPath: "M13 6l7 6-7 6zM4 6l7 6-7 6z"; onClicked: tv.key("forward") }
+                            }
+                            Row {
+                                spacing: 8
+                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Volume down"; label: "−"; onClicked: tv.key("volumeDown") }
+                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Mute"; iconPath: "M4 9v6h4l5 4V5L8 9H4zM17 9l4 6M21 9l-4 6"; onClicked: tv.key("mute") }
+                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Volume up"; label: "+"; onClicked: tv.key("volumeUp") }
+                            }
+                        }
+                    }
+
+                    // Inputs, and forgetting the pairing.
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: tv.paired
+                        spacing: 12
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 10
+                            opacity: tv.live ? 1 : 0.45
+                            Text {
+                                text: "INPUT"
+                                color: Theme.muted
+                                font.family: Theme.fontBody
+                                font.pixelSize: Theme.sizeEyebrow
+                                font.letterSpacing: 1.4
+                            }
+                            Flow {
+                                width: parent.width
+                                spacing: 8
+                                Repeater {
+                                    model: ["HDMI1", "HDMI2", "HDMI3", "HDMI4"]
+                                    delegate: Chip {
+                                        required property string modelData
+                                        enabled: tv.live
+                                        text: modelData.replace("HDMI", "HDMI ")
+                                        onClicked: App.hub.tvInput(tv.t.id, modelData)
+                                    }
+                                }
+                            }
+                        }
+                        LumenButton {
+                            Layout.alignment: Qt.AlignBottom
+                            kind: "ghost"
+                            enabled: App.hub.connected
+                            text: "Forget pairing"
+                            onClicked: App.hub.tvForget(tv.t.id)
+                        }
+                    }
+                }
             }
         }
 

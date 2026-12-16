@@ -72,6 +72,11 @@ bool Bus::sendThermostat(const std::string &, const std::string &, ThermostatAct
     return false;
 }
 
+bool Bus::sendTv(const std::string &, const std::string &, TvAction, bool, const std::string &)
+{
+    return false;
+}
+
 bool Bus::sendAv(const std::string &, const std::string &, AvAction, bool, int32_t, const std::string &)
 {
     return false;

@@ -211,6 +211,35 @@ struct ThermostatRecord
 // What a thermostat command asks for (home.idl's ThermostatAction).
 enum class ThermostatAction : int32_t { Target = 0, Range = 1, Mode = 2, Eco = 3 };
 
+// A TV (a Samsung), as the hub last heard from it.
+enum class TvPower : int32_t { Off = 0, Standby = 1, On = 2 };
+enum class TvPairing : int32_t { Unpaired = 0, Pairing = 1, Paired = 2, Denied = 3 };
+
+struct TvAppRecord
+{
+    std::string id;     // the TV's ("3201907018807")
+    std::string name;   // "Netflix"
+};
+
+struct TvRecord
+{
+    std::string id;
+    std::string kind;        // "samsung"
+    std::string name;
+    std::string model;
+    std::string address;
+    TvPairing pairing = TvPairing::Unpaired;
+    bool connected = false;  // the remote channel is open: keys and apps go through
+    TvPower power = TvPower::Off;
+    bool canWake = false;    // the hub can turn it on from off
+    std::vector<TvAppRecord> apps;
+    std::string app;         // TvAppRecord.id on screen; "" none
+    int64_t updated = 0;
+};
+
+// What a TV command asks for (home.idl's TvAction).
+enum class TvAction : int32_t { Power = 0, Key = 1, App = 2, Input = 3, Pair = 4, Forget = 5 };
+
 // What arrived since the last take(): the newest of each, and what was disposed.
 struct Updates
 {
@@ -229,13 +258,15 @@ struct Updates
     std::vector<std::string> goneReceivers;
     std::vector<ThermostatRecord> thermostats;
     std::vector<std::string> goneThermostats;
+    std::vector<TvRecord> tvs;
+    std::vector<std::string> goneTvs;
 
     bool empty() const
     {
         return devices.empty() && goneDevices.empty() && rooms.empty() && goneRooms.empty() && states.empty()
                && targets.empty() && places.empty() && schedules.empty() && goneSchedules.empty() && scenes.empty()
                && goneScenes.empty() && receivers.empty() && goneReceivers.empty() && thermostats.empty()
-               && goneThermostats.empty();
+               && goneThermostats.empty() && tvs.empty() && goneTvs.empty();
     }
 };
 
@@ -291,6 +322,9 @@ public:
     // the Thermostat topic.
     bool sendThermostat(const std::string &client, const std::string &thermostatId, ThermostatAction action,
                         float target, float low, float high, ThermostatMode mode, bool eco);
+    // Ask a TV for something: `on` for power, `text` for a key, an app's id or an input. Its answer
+    // is the Tv topic.
+    bool sendTv(const std::string &client, const std::string &tvId, TvAction action, bool on, const std::string &text);
 
 private:
     struct Impl;
