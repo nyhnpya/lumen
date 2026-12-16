@@ -213,7 +213,7 @@ Flickable {
                                     Layout.preferredWidth: 100
                                     Layout.minimumWidth: 0
                                     implicitHeight: 44
-                                    enabled: tv.live
+                                    enabled: App.hub.connected && tv.on
                                     focusPolicy: Qt.StrongFocus
                                     Accessible.name: modelData.name
                                     onClicked: App.hub.tvApp(tv.t.id, modelData.id)
@@ -303,11 +303,12 @@ Flickable {
                                 width: parent.width
                                 spacing: 8
                                 Repeater {
-                                    model: ["HDMI1", "HDMI2", "HDMI3", "HDMI4"]
+                                    // The TV goes to HDMI, and on to the next HDMI pressed again.
+                                    model: ["HDMI"]
                                     delegate: Chip {
                                         required property string modelData
                                         enabled: tv.live
-                                        text: modelData.replace("HDMI", "HDMI ")
+                                        text: modelData
                                         onClicked: App.hub.tvInput(tv.t.id, modelData)
                                     }
                                 }

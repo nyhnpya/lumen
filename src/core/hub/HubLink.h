@@ -111,7 +111,7 @@ public:
     QVariantList tvs() const;
     // Ask a TV for something; what it does shows in `tvs`. Keys: up, down, left, right, select,
     // back, home, menu, volumeUp, volumeDown, mute, play, pause, stop, rewind, forward, channelUp,
-    // channelDown, info, source. Inputs: HDMI1 to HDMI4. @return false if the hub isn't connected
+    // channelDown, info, source. Inputs: HDMI (the next HDMI, pressed again). @return false if the hub isn't connected
     // or the send fails.
     Q_INVOKABLE bool tvPower(const QString &id, bool on);
     Q_INVOKABLE bool tvKey(const QString &id, const QString &key);

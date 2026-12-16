@@ -433,7 +433,7 @@ module home
         string<64> model;
         string<64> address;
         TvPairing pairing;
-        boolean connected;              // the remote channel is open: keys and apps go through
+        boolean connected;              // the remote channel is open: keys go through
         TvPower power;
         boolean can_wake;               // the hub can turn it on from off (it knows the TV's MAC)
         sequence<TvApp, 16> apps;       // installed
@@ -448,7 +448,7 @@ module home
                                         // volumeUp, volumeDown, mute, play, pause, stop, rewind,
                                         // forward, channelUp, channelDown, info, source
         TV_APP,                         // `text`: a TvApp.id
-        TV_INPUT,                       // `text`: HDMI1 to HDMI4
+        TV_INPUT,                       // `text`: HDMI (to HDMI, and the next one pressed again)
         TV_PAIR,                        // ask the TV to allow the hub (it must be on)
         TV_FORGET                       // forget the pairing
     };
