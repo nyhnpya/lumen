@@ -200,6 +200,8 @@ TvRecord toRecord(const home::Tv &s)
     r.model = s.model;
     r.address = s.address;
     r.pairing = static_cast<TvPairing>(s.pairing);
+    r.waitingForPin = s.waiting_for_pin;
+    r.error = s.error;
     r.connected = s.connected;
     r.power = static_cast<TvPower>(s.power);
     r.canWake = s.can_wake;

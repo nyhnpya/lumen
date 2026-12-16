@@ -211,7 +211,7 @@ struct ThermostatRecord
 // What a thermostat command asks for (home.idl's ThermostatAction).
 enum class ThermostatAction : int32_t { Target = 0, Range = 1, Mode = 2, Eco = 3 };
 
-// A TV (a Samsung), as the hub last heard from it.
+// A TV (a Samsung) or a box (an Apple TV), as the hub last heard from it.
 enum class TvPower : int32_t { Off = 0, Standby = 1, On = 2 };
 enum class TvPairing : int32_t { Unpaired = 0, Pairing = 1, Paired = 2, Denied = 3 };
 
@@ -224,11 +224,13 @@ struct TvAppRecord
 struct TvRecord
 {
     std::string id;
-    std::string kind;        // "samsung"
+    std::string kind;        // "samsung" or "appletv"
     std::string name;
     std::string model;
     std::string address;
     TvPairing pairing = TvPairing::Unpaired;
+    bool waitingForPin = false;   // an Apple TV pairing: it shows a code to send (TvAction::Pin)
+    std::string error;            // why the last pairing failed
     bool connected = false;  // the remote channel is open: keys and apps go through
     TvPower power = TvPower::Off;
     bool canWake = false;    // the hub can turn it on from off
@@ -238,7 +240,7 @@ struct TvRecord
 };
 
 // What a TV command asks for (home.idl's TvAction).
-enum class TvAction : int32_t { Power = 0, Key = 1, App = 2, Input = 3, Pair = 4, Forget = 5 };
+enum class TvAction : int32_t { Power = 0, Key = 1, App = 2, Input = 3, Pair = 4, Forget = 5, Pin = 6 };
 
 // What arrived since the last take(): the newest of each, and what was disposed.
 struct Updates

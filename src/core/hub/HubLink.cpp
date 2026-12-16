@@ -490,8 +490,11 @@ QVariantList HubLink::tvs() const
             apps << QVariantMap{ { QStringLiteral("id"), text(a.id) }, { QStringLiteral("name"), text(a.name) } };
         out << QVariantMap{
             { QStringLiteral("id"), text(t->id) },
+            { QStringLiteral("kind"), text(t->kind) },
             { QStringLiteral("name"), text(t->name) },
             { QStringLiteral("model"), text(t->model) },
+            { QStringLiteral("waitingForPin"), t->waitingForPin },
+            { QStringLiteral("error"), text(t->error) },
             { QStringLiteral("pairing"), QString::fromLatin1(pairings[std::clamp(int(t->pairing), 0, 3)]) },
             // As the hub last heard: with the hub gone, nothing can be asked of the TV.
             { QStringLiteral("connected"), t->connected && m_present },
@@ -539,6 +542,11 @@ bool HubLink::tvPair(const QString &id)
 bool HubLink::tvForget(const QString &id)
 {
     return sendTv(id, hub::TvAction::Forget, false, QString());
+}
+
+bool HubLink::tvPin(const QString &id, const QString &pin)
+{
+    return sendTv(id, hub::TvAction::Pin, false, pin);
 }
 
 QVariantList HubLink::schedules() const

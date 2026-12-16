@@ -89,6 +89,7 @@ Flickable {
                 required property var modelData
                 readonly property var t: modelData
                 readonly property bool paired: t.pairing === "paired"
+                readonly property bool apple: t.kind === "appletv"
                 readonly property bool on: t.power === "on"
                 readonly property bool live: t.connected
                 readonly property var showing: t.apps.find(a => a.id === t.app)
@@ -140,7 +141,7 @@ Flickable {
                         RoundButton {
                             size: 52
                             enabled: App.hub.connected
-                                     && (tv.on ? tv.live : (tv.t.canWake || (tv.t.power === "standby" && tv.paired)))
+                                     && (tv.apple || tv.on ? tv.live : (tv.t.canWake || (tv.t.power === "standby" && tv.paired)))
                             lit: tv.on
                             accessibleName: tv.on ? "Turn off" : "Turn on"
                             iconPath: "M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"
@@ -165,7 +166,14 @@ Flickable {
                             Text {
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
-                                text: tv.t.pairing === "pairing"
+                                text: tv.apple
+                                      ? (tv.t.pairing === "pairing"
+                                         ? (tv.t.waitingForPin ? "Type the 4-digit code the Apple TV shows." : "Asking the Apple TV…")
+                                         : tv.t.pairing === "denied"
+                                         ? "Pairing didn't work" + (tv.t.error ? ": " + tv.t.error : ".")
+                                         : "Lumen Hub isn't paired with this Apple TV yet. With it on, choose Pair; it "
+                                           + "shows a code to type here.")
+                                      : tv.t.pairing === "pairing"
                                       ? "Look at the TV: it's asking whether to allow Lumen Hub. Choose Allow."
                                       : tv.t.pairing === "denied"
                                       ? "The TV didn't allow Lumen Hub, or nobody answered in time."
@@ -175,9 +183,27 @@ Flickable {
                                 font.family: Theme.fontBody
                                 font.pixelSize: Theme.sizeBody
                             }
+                            // The Apple TV's code.
+                            LumenField {
+                                id: pin
+                                visible: tv.apple && tv.t.pairing === "pairing" && tv.t.waitingForPin
+                                Layout.preferredWidth: 96
+                                placeholderText: "0000"
+                                maximumLength: 4
+                                inputMethodHints: Qt.ImhDigitsOnly
+                                validator: RegularExpressionValidator { regularExpression: /[0-9]{0,4}/ }
+                                onAccepted: if (text.length === 4) App.hub.tvPin(tv.t.id, text)
+                            }
+                            LumenButton {
+                                visible: pin.visible
+                                enabled: pin.text.length === 4
+                                kind: "primary"
+                                text: "Pair"
+                                onClicked: App.hub.tvPin(tv.t.id, pin.text)
+                            }
                             LumenButton {
                                 visible: tv.t.pairing !== "pairing"
-                                enabled: App.hub.connected && tv.on
+                                enabled: App.hub.connected && (tv.apple || tv.on)
                                 kind: "primary"
                                 text: tv.t.pairing === "denied" ? "Try again" : "Pair"
                                 onClicked: App.hub.tvPair(tv.t.id)
@@ -213,7 +239,7 @@ Flickable {
                                     Layout.preferredWidth: 100
                                     Layout.minimumWidth: 0
                                     implicitHeight: 44
-                                    enabled: App.hub.connected && tv.on
+                                    enabled: App.hub.connected && (tv.apple ? tv.live : tv.on)
                                     focusPolicy: Qt.StrongFocus
                                     Accessible.name: modelData.name
                                     onClicked: App.hub.tvApp(tv.t.id, modelData.id)
@@ -269,15 +295,16 @@ Flickable {
                             }
                             Row {
                                 spacing: 8
-                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Rewind"; iconPath: "M11 6l-7 6 7 6zM20 6l-7 6 7 6z"; onClicked: tv.key("rewind") }
-                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Play"; iconPath: "M7 5l12 7-12 7z"; onClicked: tv.key("play") }
-                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Pause"; iconPath: "M8 5v14M16 5v14"; onClicked: tv.key("pause") }
-                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Fast forward"; iconPath: "M13 6l7 6-7 6zM4 6l7 6-7 6z"; onClicked: tv.key("forward") }
+                                RoundButton { visible: !tv.apple; size: 48; enabled: tv.live; accessibleName: "Rewind"; iconPath: "M11 6l-7 6 7 6zM20 6l-7 6 7 6z"; onClicked: tv.key("rewind") }
+                                RoundButton { visible: tv.apple; size: 48; enabled: tv.live; accessibleName: "Play or pause"; iconPath: "M7 5l12 7-12 7z"; onClicked: tv.key("playPause") }
+                                RoundButton { visible: !tv.apple; size: 48; enabled: tv.live; accessibleName: "Play"; iconPath: "M7 5l12 7-12 7z"; onClicked: tv.key("play") }
+                                RoundButton { visible: !tv.apple; size: 48; enabled: tv.live; accessibleName: "Pause"; iconPath: "M8 5v14M16 5v14"; onClicked: tv.key("pause") }
+                                RoundButton { visible: !tv.apple; size: 48; enabled: tv.live; accessibleName: "Fast forward"; iconPath: "M13 6l7 6-7 6zM4 6l7 6-7 6z"; onClicked: tv.key("forward") }
                             }
                             Row {
                                 spacing: 8
                                 RoundButton { size: 48; enabled: tv.live; accessibleName: "Volume down"; label: "−"; onClicked: tv.key("volumeDown") }
-                                RoundButton { size: 48; enabled: tv.live; accessibleName: "Mute"; iconPath: "M4 9v6h4l5 4V5L8 9H4zM17 9l4 6M21 9l-4 6"; onClicked: tv.key("mute") }
+                                RoundButton { visible: !tv.apple; size: 48; enabled: tv.live; accessibleName: "Mute"; iconPath: "M4 9v6h4l5 4V5L8 9H4zM17 9l4 6M21 9l-4 6"; onClicked: tv.key("mute") }
                                 RoundButton { size: 48; enabled: tv.live; accessibleName: "Volume up"; label: "+"; onClicked: tv.key("volumeUp") }
                             }
                         }
@@ -290,6 +317,7 @@ Flickable {
                         spacing: 12
                         Column {
                             Layout.fillWidth: true
+                            visible: !tv.apple
                             spacing: 10
                             opacity: tv.live ? 1 : 0.45
                             Text {

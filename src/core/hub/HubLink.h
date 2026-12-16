@@ -47,9 +47,10 @@ class HubLink : public QObject
     // targetLow, targetHigh (°C), mode ("off", "heat", "cool", "heat-cool"), eco, heating, cooling,
     // canHeat, canCool, scale ("C" or "F") }.
     Q_PROPERTY(QVariantList thermostats READ thermostats NOTIFY thermostatsChanged)
-    // TVs the hub controls (a Samsung), by name: { id, name, model, pairing ("unpaired", "pairing",
-    // "paired", "denied"), connected (keys and apps go through), power ("off", "standby", "on"),
-    // canWake, apps: [{ id, name }], app (the id on screen, or "") }.
+    // TVs the hub controls (a Samsung, an Apple TV), by name: { id, kind ("samsung", "appletv"),
+    // name, model, pairing ("unpaired", "pairing", "paired", "denied"), waitingForPin (an Apple TV
+    // shows a code: tvPin), error, connected (keys and apps go through), power ("off", "standby",
+    // "on"), canWake, apps: [{ id, name }], app (the id on screen, or "") }.
     Q_PROPERTY(QVariantList tvs READ tvs NOTIFY tvsChanged)
 
 public:
@@ -119,6 +120,7 @@ public:
     Q_INVOKABLE bool tvInput(const QString &id, const QString &input);
     Q_INVOKABLE bool tvPair(const QString &id);
     Q_INVOKABLE bool tvForget(const QString &id);
+    Q_INVOKABLE bool tvPin(const QString &id, const QString &pin);
 
     QVariantList schedules() const;
     QVariantMap place() const;
