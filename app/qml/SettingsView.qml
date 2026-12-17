@@ -63,6 +63,16 @@ Flickable {
                     font.pixelSize: Theme.sizeSmall
                     font.features: { "tnum": 1 }
                 }
+                // And which version of the data model it speaks, with the hub's when that differs.
+                Text {
+                    text: "Data model " + App.hub.appModel
+                          + (App.hub.modelMajor >= 0 && (App.hub.modelMajor + "." + App.hub.modelMinor) !== App.hub.appModel
+                             ? " · the hub's is " + App.hub.modelMajor + "." + App.hub.modelMinor : "")
+                    color: App.hub.modelCompatible ? Theme.muted : Theme.crit
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                    font.features: { "tnum": 1 }
+                }
             }
             LumenButton {
                 Layout.alignment: Qt.AlignBottom

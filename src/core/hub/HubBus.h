@@ -335,6 +335,15 @@ struct WeatherSearchRecord
     int64_t updated = 0;
 };
 
+// Which version of the data model the hub speaks (home.idl's ModelInfo, on home_model).
+struct ModelRecord
+{
+    int32_t major = -1;
+    int32_t minor = -1;
+    std::string hubVersion;   // "0.1.0 (build 20)"
+    int64_t updated = 0;
+};
+
 // A computer of the home's, as Lumen Agent reports it and the hub keeps it (home.idl's Computer).
 struct ComputerRecord
 {
@@ -386,6 +395,7 @@ struct Updates
     std::vector<WeatherSearchRecord> weatherSearches;
     std::vector<ComputerRecord> computers;
     std::vector<std::string> goneComputers;
+    std::vector<ModelRecord> models;
 
     bool empty() const
     {
@@ -393,7 +403,8 @@ struct Updates
                && targets.empty() && places.empty() && schedules.empty() && goneSchedules.empty() && scenes.empty()
                && goneScenes.empty() && receivers.empty() && goneReceivers.empty() && thermostats.empty()
                && goneThermostats.empty() && tvs.empty() && goneTvs.empty() && energy.empty() && weather.empty()
-               && goneWeather.empty() && weatherSearches.empty() && computers.empty() && goneComputers.empty();
+               && goneWeather.empty() && weatherSearches.empty() && computers.empty() && goneComputers.empty()
+               && models.empty();
     }
 };
 

@@ -67,6 +67,10 @@ Flickable {
             }
         }
 
+        ModelMismatchBanner {
+            Layout.fillWidth: true
+        }
+
         HubQuietBanner {
             Layout.fillWidth: true
         }

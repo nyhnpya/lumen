@@ -35,6 +35,14 @@ class HubLink : public QObject
     Q_PROPERTY(bool lightsCurrent READ lightsCurrent NOTIFY statusChanged)
     Q_PROPERTY(QString error READ error NOTIFY statusChanged)
     Q_PROPERTY(int deviceCount READ deviceCount NOTIFY statusChanged)
+    // The data model (home.idl's MODEL_VERSION): the hub's, from home_model (-1 until it says), and
+    // this build's ("2.0"). Compatible while the hub hasn't said, or says the same major version;
+    // a different major version means one of the two needs updating.
+    Q_PROPERTY(int modelMajor READ modelMajor NOTIFY modelChanged)
+    Q_PROPERTY(int modelMinor READ modelMinor NOTIFY modelChanged)
+    Q_PROPERTY(QString hubVersion READ hubVersion NOTIFY modelChanged)
+    Q_PROPERTY(QString appModel READ appModel CONSTANT)
+    Q_PROPERTY(bool modelCompatible READ modelCompatible NOTIFY modelChanged)
     // The hub is connected and keeps scenes (a hub from before scenes doesn't).
     Q_PROPERTY(bool keepsScenes READ keepsScenes NOTIFY statusChanged)
     // Automations, as the hub keeps them: schedules (soonest first; see scheduleMap() for the keys)
@@ -97,6 +105,11 @@ public:
     QString status() const;
     bool connected() const { return m_present; }
     bool lightsCurrent() const { return m_lightsLive; }
+    int modelMajor() const { return m_model.major; }
+    int modelMinor() const { return m_model.minor; }
+    QString hubVersion() const { return QString::fromStdString(m_model.hubVersion); }
+    static QString appModel() { return QStringLiteral("%1.%2").arg(LUMEN_MODEL_MAJOR).arg(LUMEN_MODEL_MINOR); }
+    bool modelCompatible() const { return m_model.major < 0 || m_model.major == LUMEN_MODEL_MAJOR; }
     QString error() const { return m_error; }
     int deviceCount() const { return int(m_devices.size()); }
     bool keepsScenes() const { return m_present && m_keepsScenes; }
@@ -192,6 +205,7 @@ signals:
     void weatherChanged();
     void weatherSearchChanged();
     void computersChanged();
+    void modelChanged();
 
 private:
     void reopen();
@@ -211,6 +225,7 @@ private:
     QString m_error;
     bool m_present = false;
     bool m_lightsLive = true;
+    hub::ModelRecord m_model;
     bool m_keepsScenes = false;
     hub::Bus m_bus;
     std::atomic<bool> m_drainQueued{ false };

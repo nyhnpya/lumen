@@ -26,6 +26,18 @@
 //
 // Units: brightness and saturation 0-1, hue degrees 0-360, colour temperature kelvin, power
 // watts, energy watt-hours, times milliseconds since the Unix epoch (UTC).
+//
+// Versioning. MODEL_VERSION 2.0
+// (that line is read by the hub's and the apps' builds; the hub publishes it on home_model.)
+// Every struct is @mutable, each member numbered with @id: a reader skips members it doesn't know
+// and leaves ones it lacks at their defaults, so the model grows without breaking older apps, the
+// persistence service's stored samples included. The rules:
+//   - A new member takes the struct's next unused @id: the minor version goes up.
+//   - A member is never renumbered, its @id never reused, its type or meaning never changed, and a
+//     @key never added or removed: doing any of those is a new major version. An app whose major
+//     version differs from the hub's says so and asks to be updated.
+//   - A member no longer used keeps its @id and declaration, commented "retired".
+// The apps carry a copy of this file; their build checks it is the same as this one.
 
 module home
 {
@@ -41,50 +53,53 @@ module home
     };
 
     // A device the hub knows. Published when any of it changes; the timestamps alone don't count.
+    @mutable
     struct Device
     {
-        @key string<64> id;             // the hub's own id for it; stable for the device's life
-        DeviceKind kind;
-        string<64> name;                // what people call it ("Hallway 1")
-        string<64> room_id;             // Room.id; empty when not in a room
-        string<64> spec_id;             // DeviceSpec.id: what model of thing it is
-        string<64> hardware_id;         // its native identity (MAC, EUI-64, node id)
-        string<32> firmware;            // as the device reports it ("3.90")
-        string<64> address;             // how the hub reaches it ("192.168.1.42:56700")
-        long long first_seen;           // ms
-        long long last_seen;            // ms; last time it answered, as of this sample
+        @id(1) @key string<64> id;             // the hub's own id for it; stable for the device's life
+        @id(2) DeviceKind kind;
+        @id(3) string<64> name;                // what people call it ("Hallway 1")
+        @id(4) string<64> room_id;             // Room.id; empty when not in a room
+        @id(5) string<64> spec_id;             // DeviceSpec.id: what model of thing it is
+        @id(6) string<64> hardware_id;         // its native identity (MAC, EUI-64, node id)
+        @id(7) string<32> firmware;            // as the device reports it ("3.90")
+        @id(8) string<64> address;             // how the hub reaches it ("192.168.1.42:56700")
+        @id(9) long long first_seen;           // ms
+        @id(10) long long last_seen;            // ms; last time it answered, as of this sample
     };
 
     // A room. The hub takes rooms from its devices (LIFX groups today).
+    @mutable
     struct Room
     {
-        @key string<64> id;
-        string<64> name;
-        string<64> home_id;             // several homes, one hub: later
+        @id(1) @key string<64> id;
+        @id(2) string<64> name;
+        @id(3) string<64> home_id;             // several homes, one hub: later
     };
 
     // ---- Hardware specs (configuration) --------------------------------------------------------
 
     // What a model of device is and can do, from the maker's published specs. One per model.
+    @mutable
     struct DeviceSpec
     {
-        @key string<64> id;             // e.g. "lifx-179"
-        string<32> manufacturer;        // "LIFX"
-        string<64> model;               // "Downlight US"
-        DeviceKind kind;
-        boolean dimmable;
-        boolean color;                  // full colour (hue and saturation)
-        boolean tunable_white;          // a range of white temperatures
-        boolean infrared;               // night-vision LEDs
-        boolean multizone;              // zones along a strip
-        boolean matrix;                 // a 2-D grid of zones
-        boolean energy_meter;           // reports its own power (none of today's lights)
-        long kelvin_min;
-        long kelvin_max;
-        long lumens_max;                // 0 when not published
-        long cri;                       // colour rendering index; 0 when not published
-        float input_volts;
-        string<256> source;             // where the numbers came from (URL or "measured")
+        @id(1) @key string<64> id;             // e.g. "lifx-179"
+        @id(2) string<32> manufacturer;        // "LIFX"
+        @id(3) string<64> model;               // "Downlight US"
+        @id(4) DeviceKind kind;
+        @id(5) boolean dimmable;
+        @id(6) boolean color;                  // full colour (hue and saturation)
+        @id(7) boolean tunable_white;          // a range of white temperatures
+        @id(8) boolean infrared;               // night-vision LEDs
+        @id(9) boolean multizone;              // zones along a strip
+        @id(10) boolean matrix;                 // a 2-D grid of zones
+        @id(11) boolean energy_meter;           // reports its own power (none of today's lights)
+        @id(12) long kelvin_min;
+        @id(13) long kelvin_max;
+        @id(14) long lumens_max;                // 0 when not published
+        @id(15) long cri;                       // colour rendering index; 0 when not published
+        @id(16) float input_volts;
+        @id(17) string<256> source;             // where the numbers came from (URL or "measured")
     };
 
     // How a model of light draws power: the parameters of the hub's estimate. One per model, and
@@ -100,16 +115,17 @@ module home
         POWER_MEASURED                  // measured in this home
     };
 
+    @mutable
     struct PowerModel
     {
-        @key string<64> id;             // a DeviceSpec.id, or a Device.id for a per-device override
-        float rated_watts;              // the maker's rated maximum
-        float standby_watts;            // on mains, off in the app
-        float full_white_watts;         // brightness 1, saturation 0
-        float full_color_watts;         // brightness 1, saturation 1
-        float brightness_exponent;      // 1 = power proportional to brightness
-        PowerSource basis;
-        string<256> source;
+        @id(1) @key string<64> id;             // a DeviceSpec.id, or a Device.id for a per-device override
+        @id(2) float rated_watts;              // the maker's rated maximum
+        @id(3) float standby_watts;            // on mains, off in the app
+        @id(4) float full_white_watts;         // brightness 1, saturation 0
+        @id(5) float full_color_watts;         // brightness 1, saturation 1
+        @id(6) float brightness_exponent;      // 1 = power proportional to brightness
+        @id(7) PowerSource basis;
+        @id(8) string<256> source;
     };
 
     // ---- State -----------------------------------------------------------------------------
@@ -123,31 +139,33 @@ module home
 
     // A light as it last reported itself. Published when it changes, not on every poll;
     // reported_at is the last answer as of this sample.
+    @mutable
     struct LightState
     {
-        @key string<64> device_id;
-        Reachability reachability;
-        boolean on;
-        float brightness;
-        float hue;
-        float saturation;
-        long kelvin;
-        long long reported_at;          // ms
+        @id(1) @key string<64> device_id;
+        @id(2) Reachability reachability;
+        @id(3) boolean on;
+        @id(4) float brightness;
+        @id(5) float hue;
+        @id(6) float saturation;
+        @id(7) long kelvin;
+        @id(8) long long reported_at;          // ms
     };
 
     // What the hub is driving a light to, while a change is pending; and the last one that failed.
+    @mutable
     struct LightTarget
     {
-        @key string<64> device_id;
-        boolean power_pending;
-        boolean on;
-        boolean color_pending;
-        float brightness;
-        float hue;
-        float saturation;
-        long kelvin;
-        string<64> last_failure;        // empty when none
-        long long requested_at;         // ms
+        @id(1) @key string<64> device_id;
+        @id(2) boolean power_pending;
+        @id(3) boolean on;
+        @id(4) boolean color_pending;
+        @id(5) float brightness;
+        @id(6) float hue;
+        @id(7) float saturation;
+        @id(8) long kelvin;
+        @id(9) string<64> last_failure;        // empty when none
+        @id(10) long long requested_at;         // ms
     };
 
     // ---- Commands ----------------------------------------------------------------------------
@@ -159,41 +177,43 @@ module home
     //
     // Which lights: device_id for one; else room_id for every light in the room; both empty for
     // every light. Only the fields marked set change.
+    @mutable
     struct LightCommand
     {
-        string<64> client;              // who sent it ("lumen-mac"); for the hub's log
-        string<64> device_id;           // Device.id
-        string<64> room_id;             // Room.id
-        boolean set_power;
-        boolean on;
-        boolean set_brightness;
-        float brightness;               // 0-1
-        boolean set_hue;
-        float hue;                      // degrees
-        boolean set_saturation;
-        float saturation;               // 0-1
-        boolean set_kelvin;
-        long kelvin;
-        long duration_ms;               // the transition; -1 for the hub's default
-        long long sent_at;              // ms
+        @id(1) string<64> client;              // who sent it ("lumen-mac"); for the hub's log
+        @id(2) string<64> device_id;           // Device.id
+        @id(3) string<64> room_id;             // Room.id
+        @id(4) boolean set_power;
+        @id(5) boolean on;
+        @id(6) boolean set_brightness;
+        @id(7) float brightness;               // 0-1
+        @id(8) boolean set_hue;
+        @id(9) float hue;                      // degrees
+        @id(10) boolean set_saturation;
+        @id(11) float saturation;               // 0-1
+        @id(12) boolean set_kelvin;
+        @id(13) long kelvin;
+        @id(14) long duration_ms;               // the transition; -1 for the hub's default
+        @id(15) long long sent_at;              // ms
     };
 
     // ---- Automations ------------------------------------------------------------------------
 
     // Where the home is: for sunrise and sunset, and the home's clock (its time zone, not the hub
     // machine's). Published by the hub with today's sun times.
+    @mutable
     struct Place
     {
-        @key string<16> home_id;        // "home"
-        boolean known;
-        double latitude;                // degrees, north positive
-        double longitude;               // degrees, east positive
-        string<64> time_zone;           // IANA name: "America/Chicago"
-        string<64> label;               // for people: "Chicago, IL"
-        long long sunrise;              // today's, ms; 0 when the sun doesn't rise or set
-        long long sunset;
-        long long dawn;                 // civil
-        long long dusk;
+        @id(1) @key string<16> home_id;        // "home"
+        @id(2) boolean known;
+        @id(3) double latitude;                // degrees, north positive
+        @id(4) double longitude;               // degrees, east positive
+        @id(5) string<64> time_zone;           // IANA name: "America/Chicago"
+        @id(6) string<64> label;               // for people: "Chicago, IL"
+        @id(7) long long sunrise;              // today's, ms; 0 when the sun doesn't rise or set
+        @id(8) long long sunset;
+        @id(9) long long dawn;                 // civil
+        @id(10) long long dusk;
     };
 
     enum WhenKind
@@ -205,84 +225,90 @@ module home
         WHEN_DUSK
     };
 
+    @mutable
     struct When
     {
-        WhenKind kind;
-        long minutes;                   // time: 0-1439; sun: -720 to 720
+        @id(1) WhenKind kind;
+        @id(2) long minutes;                   // time: 0-1439; sun: -720 to 720
     };
 
     // A schedule: turn lights on (with a look) or off at a moment of the home's day, on chosen days;
     // optionally off again after a while, or at a later moment, whichever comes first. The hub keeps
     // and fires them, and publishes each with when it runs next.
+    @mutable
     struct Schedule
     {
-        @key string<64> id;
-        string<64> name;
-        boolean enabled;
-        octet days;                     // bit 0 Sunday ... bit 6 Saturday
-        When at;
-        boolean turn_on;                // on with the look below, or off
-        boolean set_brightness;
-        float brightness;
-        boolean set_hue;
-        float hue;
-        boolean set_saturation;
-        float saturation;
-        boolean set_kelvin;
-        long kelvin;
-        long fade_ms;                   // -1: the hub's default fade
-        sequence<string<64>, 32> targets;   // Device.id or Room.id; empty: every light
-        long off_after_minutes;         // 0: none
-        boolean has_off_at;
-        When off_at;
-        long long next_on;              // the hub's: ms; 0 when it won't fire
-        long long next_off;             // the hub's: a turn-off it owes from the last run; 0 for none
-        long long last_run;             // the hub's: ms; 0 if never
+        @id(1) @key string<64> id;
+        @id(2) string<64> name;
+        @id(3) boolean enabled;
+        @id(4) octet days;                     // bit 0 Sunday ... bit 6 Saturday
+        @id(5) When at;
+        @id(6) boolean turn_on;                // on with the look below, or off
+        @id(7) boolean set_brightness;
+        @id(8) float brightness;
+        @id(9) boolean set_hue;
+        @id(10) float hue;
+        @id(11) boolean set_saturation;
+        @id(12) float saturation;
+        @id(13) boolean set_kelvin;
+        @id(14) long kelvin;
+        @id(15) long fade_ms;                   // -1: the hub's default fade
+        @id(16) sequence<string<64>, 32> targets;   // Device.id or Room.id; empty: every light
+        @id(17) long off_after_minutes;         // 0: none
+        @id(18) boolean has_off_at;
+        @id(19) When off_at;
+        @id(20) long long next_on;              // the hub's: ms; 0 when it won't fire
+        @id(21) long long next_off;             // the hub's: a turn-off it owes from the last run; 0 for none
+        @id(22) long long last_run;             // the hub's: ms; 0 if never
     };
 
     // A client adding, changing (same id) or removing a schedule. An event, like LightCommand; the
     // outcome is the Schedule topic.
+    @mutable
     struct ScheduleCommand
     {
-        string<64> client;
-        boolean remove;
-        Schedule schedule;              // all of it to add or change; only the id to remove
+        @id(1) string<64> client;
+        @id(2) boolean remove;
+        @id(3) Schedule schedule;              // all of it to add or change; only the id to remove
     };
 
     // A client setting the home's place (the Lumen app sends the Mac's location and time zone).
+    @mutable
     struct PlaceCommand
     {
-        string<64> client;
-        Place place;                    // the sun times are ignored
+        @id(1) string<64> client;
+        @id(2) Place place;                    // the sun times are ignored
     };
 
     // ---- Scenes ------------------------------------------------------------------------------
 
     // One light's part of a scene. `fields` says what it sets (bits: 1 hue, 2 saturation,
     // 4 brightness, 8 kelvin, 16 power); the rest of the light is left as it is.
+    @mutable
     struct SceneLight
     {
-        string<64> device_id;           // Device.id
-        string<64> label;               // at capture, for when the light is missing
-        string<64> room;                // its room's name, at capture
-        octet fields;
-        boolean on;
-        float hue;                      // degrees
-        float saturation;               // 0-1
-        float brightness;               // 0-1
-        long kelvin;
+        @id(1) string<64> device_id;           // Device.id
+        @id(2) string<64> label;               // at capture, for when the light is missing
+        @id(3) string<64> room;                // its room's name, at capture
+        @id(4) octet fields;
+        @id(5) boolean on;
+        @id(6) float hue;                      // degrees
+        @id(7) float saturation;               // 0-1
+        @id(8) float brightness;               // 0-1
+        @id(9) long kelvin;
     };
 
     // A scene: a saved look for a set of lights, with a fade. The hub keeps them, captures them
     // from its lights, and publishes each; clients keep no copy.
+    @mutable
     struct Scene
     {
-        @key string<64> id;
-        string<64> name;
-        long fade_ms;
-        sequence<SceneLight, 128> lights;
-        long long created;              // ms
-        long long modified;             // ms
+        @id(1) @key string<64> id;
+        @id(2) string<64> name;
+        @id(3) long fade_ms;
+        @id(4) sequence<SceneLight, 128> lights;
+        @id(5) long long created;              // ms
+        @id(6) long long modified;             // ms
     };
 
     enum SceneAction
@@ -297,39 +323,42 @@ module home
 
     // A client asking for something to be done with a scene. An event, like LightCommand; the
     // outcome is the Scene topic (and, for SCENE_APPLY, the lights' own topics).
+    @mutable
     struct SceneCommand
     {
-        string<64> client;
-        SceneAction action;
-        Scene scene;
-        sequence<string<64>, 32> rooms; // Room.ids, for SCENE_CAPTURE
+        @id(1) string<64> client;
+        @id(2) SceneAction action;
+        @id(3) Scene scene;
+        @id(4) sequence<string<64>, 32> rooms; // Room.ids, for SCENE_CAPTURE
     };
 
     // ---- Audio and video -----------------------------------------------------------------------
 
     // One of a receiver's inputs: the receiver's code for it and the name set on the receiver.
+    @mutable
     struct AvSource
     {
-        string<16> code;                // "SAT/CBL", "GAME1"
-        string<32> name;                // "CBL/SAT", "PS4"
+        @id(1) string<16> code;                // "SAT/CBL", "GAME1"
+        @id(2) string<32> name;                // "CBL/SAT", "PS4"
     };
 
     // An AV receiver (a Denon AVR): what it last reported. Volume is on its own 0-98 scale (0 dB
     // is 80), in tenths: 425 is 42.5.
+    @mutable
     struct AvReceiver
     {
-        @key string<64> id;
-        string<64> name;                // as it calls itself ("Denon AVR-X1800H")
-        string<64> address;
-        boolean connected;              // false: the rest is as last known
-        boolean power;                  // on; false: standby
-        long volume;                    // tenths
-        long max_volume;                // tenths
-        boolean mute;
-        string<16> input;               // AvSource.code
-        string<48> sound_mode;          // as reported ("MULTI CH IN", "STEREO")
-        sequence<AvSource, 24> sources; // the inputs in use, in the receiver's order
-        long long updated;              // ms
+        @id(1) @key string<64> id;
+        @id(2) string<64> name;                // as it calls itself ("Denon AVR-X1800H")
+        @id(3) string<64> address;
+        @id(4) boolean connected;              // false: the rest is as last known
+        @id(5) boolean power;                  // on; false: standby
+        @id(6) long volume;                    // tenths
+        @id(7) long max_volume;                // tenths
+        @id(8) boolean mute;
+        @id(9) string<16> input;               // AvSource.code
+        @id(10) string<48> sound_mode;          // as reported ("MULTI CH IN", "STEREO")
+        @id(11) sequence<AvSource, 24> sources; // the inputs in use, in the receiver's order
+        @id(12) long long updated;              // ms
     };
 
     enum AvAction
@@ -344,14 +373,15 @@ module home
 
     // A client asking a receiver for something. An event, like LightCommand; the outcome is what
     // the receiver reports, on AvReceiver.
+    @mutable
     struct AvCommand
     {
-        string<64> client;
-        string<64> receiver_id;         // AvReceiver.id
-        AvAction action;
-        boolean on;
-        long value;
-        string<48> text;
+        @id(1) string<64> client;
+        @id(2) string<64> receiver_id;         // AvReceiver.id
+        @id(3) AvAction action;
+        @id(4) boolean on;
+        @id(5) long value;
+        @id(6) string<48> text;
     };
 
     // ---- Climate -----------------------------------------------------------------------------
@@ -366,24 +396,25 @@ module home
 
     // A thermostat (a Nest), as last reported. Temperatures in degrees Celsius; `scale` is how the
     // thermostat itself shows them.
+    @mutable
     struct Thermostat
     {
-        @key string<64> id;             // "nest-" and its serial
-        string<64> name;
-        boolean online;                 // false: the rest is as last known
-        float temperature;              // measured
-        float humidity;                 // percent; < 0 unknown
-        float target;                   // heat or cool
-        float target_low;               // heat-cool
-        float target_high;
-        ThermostatMode mode;
-        boolean eco;                    // eco temperatures in force
-        boolean heating;                // running now
-        boolean cooling;
-        boolean can_heat;
-        boolean can_cool;
-        string<1> scale;                // "C" or "F"
-        long long updated;              // ms
+        @id(1) @key string<64> id;             // "nest-" and its serial
+        @id(2) string<64> name;
+        @id(3) boolean online;                 // false: the rest is as last known
+        @id(4) float temperature;              // measured
+        @id(5) float humidity;                 // percent; < 0 unknown
+        @id(6) float target;                   // heat or cool
+        @id(7) float target_low;               // heat-cool
+        @id(8) float target_high;
+        @id(9) ThermostatMode mode;
+        @id(10) boolean eco;                    // eco temperatures in force
+        @id(11) boolean heating;                // running now
+        @id(12) boolean cooling;
+        @id(13) boolean can_heat;
+        @id(14) boolean can_cool;
+        @id(15) string<1> scale;                // "C" or "F"
+        @id(16) long long updated;              // ms
     };
 
     enum ThermostatAction
@@ -395,16 +426,17 @@ module home
     };
 
     // A client asking a thermostat for something. An event; the outcome is the Thermostat topic.
+    @mutable
     struct ThermostatCommand
     {
-        string<64> client;
-        string<64> thermostat_id;       // Thermostat.id
-        ThermostatAction action;
-        float target;
-        float target_low;
-        float target_high;
-        ThermostatMode mode;
-        boolean eco;
+        @id(1) string<64> client;
+        @id(2) string<64> thermostat_id;       // Thermostat.id
+        @id(3) ThermostatAction action;
+        @id(4) float target;
+        @id(5) float target_low;
+        @id(6) float target_high;
+        @id(7) ThermostatMode mode;
+        @id(8) boolean eco;
     };
 
     // ---- TV ----------------------------------------------------------------------------------
@@ -425,29 +457,31 @@ module home
     };
 
     // An app on the TV: of those the hub knows (a Samsung), or every one it can open (an Apple TV).
+    @mutable
     struct TvApp
     {
-        string<128> id;                 // the TV's ("3201907018807"), or a bundle id ("com.netflix.Netflix")
-        string<64> name;                // "Netflix"
+        @id(1) string<128> id;                 // the TV's ("3201907018807"), or a bundle id ("com.netflix.Netflix")
+        @id(2) string<64> name;                // "Netflix"
     };
 
     // A TV (a Samsung) or a box (an Apple TV), as last reported.
+    @mutable
     struct Tv
     {
-        @key string<64> id;
-        string<32> kind;                // "samsung" or "appletv"
-        string<64> name;                // as the TV calls itself ("65\" OLED")
-        string<64> model;
-        string<64> address;
-        TvPairing pairing;
-        boolean waiting_for_pin;        // pairing an Apple TV: it shows a code to send (TV_PIN)
-        string<160> error;              // why the last pairing failed; "" none
-        boolean connected;              // the remote channel is open: keys go through
-        TvPower power;
-        boolean can_wake;               // the hub can turn it on from off (it knows the TV's MAC)
-        sequence<TvApp, 64> apps;       // installed
-        string<128> app;                // TvApp.id on screen; "" none, or not known
-        long long updated;              // ms
+        @id(1) @key string<64> id;
+        @id(2) string<32> kind;                // "samsung" or "appletv"
+        @id(3) string<64> name;                // as the TV calls itself ("65\" OLED")
+        @id(4) string<64> model;
+        @id(5) string<64> address;
+        @id(6) TvPairing pairing;
+        @id(7) boolean waiting_for_pin;        // pairing an Apple TV: it shows a code to send (TV_PIN)
+        @id(8) string<160> error;              // why the last pairing failed; "" none
+        @id(9) boolean connected;              // the remote channel is open: keys go through
+        @id(10) TvPower power;
+        @id(11) boolean can_wake;               // the hub can turn it on from off (it knows the TV's MAC)
+        @id(12) sequence<TvApp, 64> apps;       // installed
+        @id(13) string<128> app;                // TvApp.id on screen; "" none, or not known
+        @id(14) long long updated;              // ms
     };
 
     enum TvAction
@@ -464,96 +498,103 @@ module home
     };
 
     // A client asking a TV for something. An event; the outcome is the Tv topic.
+    @mutable
     struct TvCommand
     {
-        string<64> client;
-        string<64> tv_id;               // Tv.id
-        TvAction action;
-        boolean on;
-        string<128> text;
+        @id(1) string<64> client;
+        @id(2) string<64> tv_id;               // Tv.id
+        @id(3) TvAction action;
+        @id(4) boolean on;
+        @id(5) string<128> text;
     };
 
     // ---- Energy ------------------------------------------------------------------------------
 
     // A device's draw now and its use so far, estimated (see PowerModel).
+    @mutable
     struct EnergyUse
     {
-        string<64> id;                  // the device's: "lifx-…", the TV's, "nest-…"
-        string<64> name;
-        string<16> kind;                // "light", "tv", "appletv", "receiver", "climate"
-        float watts;                    // now; 0 for one not seen since the hub started
-        float today_wh;                 // since the home's midnight
-        float month_wh;                 // since the start of the home's month
+        @id(1) string<64> id;                  // the device's: "lifx-…", the TV's, "nest-…"
+        @id(2) string<64> name;
+        @id(3) string<16> kind;                // "light", "tv", "appletv", "receiver", "climate"
+        @id(4) float watts;                    // now; 0 for one not seen since the hub started
+        @id(5) float today_wh;                 // since the home's midnight
+        @id(6) float month_wh;                 // since the start of the home's month
     };
 
     // A month's use.
+    @mutable
     struct EnergyMonth
     {
-        string<7> month;                // "2026-12", the home's
-        float wh;
+        @id(1) string<7> month;                // "2026-12", the home's
+        @id(2) float wh;
     };
 
     // The whole home's energy: now, today, this month, and month by month. Republished as it
     // changes, at most every few seconds; the persistence service keeps only the newest.
+    @mutable
     struct EnergySummary
     {
-        @key string<16> home_id;        // "home"
-        float watts;                    // now, every device
-        float today_wh;
-        float month_wh;
-        sequence<EnergyUse, 128> devices;   // most used this month first
-        sequence<EnergyMonth, 12> months;   // the last 12, oldest first; this month last
-        long long updated;              // ms
+        @id(1) @key string<16> home_id;        // "home"
+        @id(2) float watts;                    // now, every device
+        @id(3) float today_wh;
+        @id(4) float month_wh;
+        @id(5) sequence<EnergyUse, 128> devices;   // most used this month first
+        @id(6) sequence<EnergyMonth, 12> months;   // the last 12, oldest first; this month last
+        @id(7) long long updated;              // ms
     };
 
     // ---- Weather ------------------------------------------------------------------------------
 
     // An hour of an area's forecast.
+    @mutable
     struct WeatherHour
     {
-        long long time;                 // ms, the hour's start
-        float temperature;              // in the area's unit
-        short code;                     // WMO weather code
-        float precip_chance;            // percent
+        @id(1) long long time;                 // ms, the hour's start
+        @id(2) float temperature;              // in the area's unit
+        @id(3) short code;                     // WMO weather code
+        @id(4) float precip_chance;            // percent
     };
 
     // A day of an area's forecast, in the area's own time.
+    @mutable
     struct WeatherDay
     {
-        long long date;                 // ms, the area's midnight
-        float high;
-        float low;
-        short code;                     // WMO weather code
-        float precip_chance;            // percent, the day's most
-        long long sunrise;              // ms; 0 when the sun doesn't rise
-        long long sunset;
+        @id(1) long long date;                 // ms, the area's midnight
+        @id(2) float high;
+        @id(3) float low;
+        @id(4) short code;                     // WMO weather code
+        @id(5) float precip_chance;            // percent, the day's most
+        @id(6) long long sunrise;              // ms; 0 when the sun doesn't rise
+        @id(7) long long sunset;
     };
 
     // An area's weather: the home's own (id "home", from its Place) or one the household added.
     // Fetched by the hub from Open-Meteo every few minutes; disposed when the area is removed.
+    @mutable
     struct Weather
     {
-        @key string<16> id;             // "home", or "w" and a number
-        string<64> name;                // "Honolulu"
-        string<64> region;              // "Hawaii, United States"
-        double latitude;
-        double longitude;
-        string<48> time_zone;           // IANA
-        long order;                     // place in the list; the home's is 0
-        boolean is_home;
-        string<2> unit;                 // "F" (wind in mph) or "C" (wind in km/h)
-        float temperature;
-        float feels_like;
-        float humidity;                 // percent
-        float wind_speed;
-        float wind_direction;           // degrees, where it blows from
-        short code;                     // WMO weather code
-        boolean is_day;
-        long utc_offset;                // seconds: the area's clock now
-        sequence<WeatherHour, 24> hours;    // from this hour on
-        sequence<WeatherDay, 7> days;       // today first
-        long long updated;              // ms; 0 until the first fetch
-        string<160> error;              // the last fetch's failure; "" when it worked
+        @id(1) @key string<16> id;             // "home", or "w" and a number
+        @id(2) string<64> name;                // "Honolulu"
+        @id(3) string<64> region;              // "Hawaii, United States"
+        @id(4) double latitude;
+        @id(5) double longitude;
+        @id(6) string<48> time_zone;           // IANA
+        @id(7) long order;                     // place in the list; the home's is 0
+        @id(8) boolean is_home;
+        @id(9) string<2> unit;                 // "F" (wind in mph) or "C" (wind in km/h)
+        @id(10) float temperature;
+        @id(11) float feels_like;
+        @id(12) float humidity;                 // percent
+        @id(13) float wind_speed;
+        @id(14) float wind_direction;           // degrees, where it blows from
+        @id(15) short code;                     // WMO weather code
+        @id(16) boolean is_day;
+        @id(17) long utc_offset;                // seconds: the area's clock now
+        @id(18) sequence<WeatherHour, 24> hours;    // from this hour on
+        @id(19) sequence<WeatherDay, 7> days;       // today first
+        @id(20) long long updated;              // ms; 0 until the first fetch
+        @id(21) string<160> error;              // the last fetch's failure; "" when it worked
     };
 
     enum WeatherAction
@@ -566,39 +607,42 @@ module home
 
     // A client adding, removing or moving an area, or searching for one. An event; the outcome is
     // the Weather and WeatherSearch topics.
+    @mutable
     struct WeatherCommand
     {
-        string<64> client;
-        WeatherAction action;
-        string<16> id;
-        string<64> name;
-        string<64> region;
-        double latitude;
-        double longitude;
-        string<48> time_zone;
-        long order;
-        string<64> text;
+        @id(1) string<64> client;
+        @id(2) WeatherAction action;
+        @id(3) string<16> id;
+        @id(4) string<64> name;
+        @id(5) string<64> region;
+        @id(6) double latitude;
+        @id(7) double longitude;
+        @id(8) string<48> time_zone;
+        @id(9) long order;
+        @id(10) string<64> text;
     };
 
     // A place a search found.
+    @mutable
     struct WeatherFound
     {
-        string<64> name;
-        string<64> region;              // "State, Country", or the country alone
-        double latitude;
-        double longitude;
-        string<48> time_zone;
+        @id(1) string<64> name;
+        @id(2) string<64> region;              // "State, Country", or the country alone
+        @id(3) double latitude;
+        @id(4) double longitude;
+        @id(5) string<48> time_zone;
     };
 
     // A client's last search and what it found (the hub searches, so clients reach nothing outside).
+    @mutable
     struct WeatherSearch
     {
-        @key string<64> client;
-        string<64> text;
-        sequence<WeatherFound, 8> results;
-        boolean busy;                   // asked; no answer yet
-        string<160> error;
-        long long updated;              // ms, when it was answered
+        @id(1) @key string<64> client;
+        @id(2) string<64> text;
+        @id(3) sequence<WeatherFound, 8> results;
+        @id(4) boolean busy;                   // asked; no answer yet
+        @id(5) string<160> error;
+        @id(6) long long updated;              // ms, when it was answered
     };
 
     // ---- Computers --------------------------------------------------------------------------------
@@ -606,47 +650,49 @@ module home
     // What Lumen Agent says about the computer it runs on, every report_ms. TRANSIENT_LOCAL, the
     // latest per computer, with an AUTOMATIC liveliness lease of three reports: when the agent
     // stops, the hub sees the computer go.
+    @mutable
     struct ComputerReport
     {
-        @key string<48> id;             // "pi-" and /etc/machine-id
-        string<64> name;                // the host name, or the agent's config
-        string<96> model;               // "Raspberry Pi 5 Model B Rev 1.0"
-        string<96> os;                  // "Debian GNU/Linux 13 (trixie)"
-        string<48> address;             // its IPv4 address
-        string<24> version;             // the agent's: "0.1.0 (build 1)"
-        float watts;                    // 0 when it can't tell
-        boolean measured;               // read from a sensor, not estimated
-        string<160> source;             // how the watts were found
-        float cpu_percent;              // all cores, 0-100, since the last report
-        boolean has_temperature;
-        float temperature_c;            // the CPU's
-        long long uptime_s;
-        long report_ms;                 // how often it reports
-        long long sent_at;              // ms
+        @id(1) @key string<48> id;             // "pi-" and /etc/machine-id
+        @id(2) string<64> name;                // the host name, or the agent's config
+        @id(3) string<96> model;               // "Raspberry Pi 5 Model B Rev 1.0"
+        @id(4) string<96> os;                  // "Debian GNU/Linux 13 (trixie)"
+        @id(5) string<48> address;             // its IPv4 address
+        @id(6) string<24> version;             // the agent's: "0.1.0 (build 1)"
+        @id(7) float watts;                    // 0 when it can't tell
+        @id(8) boolean measured;               // read from a sensor, not estimated
+        @id(9) string<160> source;             // how the watts were found
+        @id(10) float cpu_percent;              // all cores, 0-100, since the last report
+        @id(11) boolean has_temperature;
+        @id(12) float temperature_c;            // the CPU's
+        @id(13) long long uptime_s;
+        @id(14) long report_ms;                 // how often it reports
+        @id(15) long long sent_at;              // ms
     };
 
     // The hub's record of a computer: its last report, and whether its agent is there. Kept by the
     // persistence service (the newest of each); a computer whose agent stops stays, missing, until
     // it's forgotten.
+    @mutable
     struct Computer
     {
-        @key string<48> id;
-        string<64> name;
-        string<96> model;
-        string<96> os;
-        string<48> address;
-        string<24> version;
-        float watts;                    // the last report's; the hub counts 0 while it's missing
-        boolean measured;
-        string<160> source;
-        float cpu_percent;
-        boolean has_temperature;
-        float temperature_c;
-        long long uptime_s;
-        long report_ms;
-        boolean present;                // its agent is reporting
-        long long first_seen;           // ms
-        long long last_seen;            // ms, its last report
+        @id(1) @key string<48> id;
+        @id(2) string<64> name;
+        @id(3) string<96> model;
+        @id(4) string<96> os;
+        @id(5) string<48> address;
+        @id(6) string<24> version;
+        @id(7) float watts;                    // the last report's; the hub counts 0 while it's missing
+        @id(8) boolean measured;
+        @id(9) string<160> source;
+        @id(10) float cpu_percent;
+        @id(11) boolean has_temperature;
+        @id(12) float temperature_c;
+        @id(13) long long uptime_s;
+        @id(14) long report_ms;
+        @id(15) boolean present;                // its agent is reporting
+        @id(16) long long first_seen;           // ms
+        @id(17) long long last_seen;            // ms, its last report
     };
 
     enum ComputerAction
@@ -655,32 +701,49 @@ module home
     };
 
     // A client acting on a computer. An event.
+    @mutable
     struct ComputerCommand
     {
-        string<64> client;
-        ComputerAction action;
-        string<48> id;
+        @id(1) string<64> client;
+        @id(2) ComputerAction action;
+        @id(3) string<48> id;
     };
 
     // The estimated draw whenever it changes (a light turned on, dimmed, recoloured, lost power).
+    @mutable
     struct PowerSample
     {
-        @key string<64> device_id;
-        long long at;                   // ms
-        float watts;                    // 0 when the device can't be reached
-        Reachability reachability;
-        PowerSource basis;
+        @id(1) @key string<64> device_id;
+        @id(2) long long at;                   // ms
+        @id(3) float watts;                    // 0 when the device can't be reached
+        @id(4) Reachability reachability;
+        @id(5) PowerSource basis;
     };
 
     // Energy per device per hour, published at the end of each hour (and updated during it).
+    @mutable
     struct EnergyHour
     {
-        @key string<64> device_id;
-        @key long long hour_start;      // ms, on the hour (UTC)
-        float watt_hours;
-        long seconds_on;
-        long seconds_standby;           // off in the app, still drawing
-        long seconds_unreachable;       // counted as 0 W
-        PowerSource basis;
+        @id(1) @key string<64> device_id;
+        @id(2) @key long long hour_start;      // ms, on the hour (UTC)
+        @id(3) float watt_hours;
+        @id(4) long seconds_on;
+        @id(5) long seconds_standby;           // off in the app, still drawing
+        @id(6) long seconds_unreachable;       // counted as 0 W
+        @id(7) PowerSource basis;
+    };
+
+    // ---- The model itself ------------------------------------------------------------------------
+
+    // home_model: which version of this model the hub speaks (MODEL_VERSION above). One instance,
+    // id "home", PERSISTENT, the newest kept.
+    @mutable
+    struct ModelInfo
+    {
+        @id(1) @key string<16> id;          // "home"
+        @id(2) long major;
+        @id(3) long minor;
+        @id(4) string<32> hub_version;      // the hub that published it: "0.1.0 (build 20)"
+        @id(5) long long updated;           // ms
     };
 };

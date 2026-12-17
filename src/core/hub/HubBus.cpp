@@ -31,6 +31,7 @@ DATABUS_TYPE_NS(home, Weather, id);
 DATABUS_TYPE_NS(home, WeatherCommand);
 DATABUS_TYPE_NS(home, WeatherSearch, client);
 DATABUS_TYPE_NS(home, Computer, id);
+DATABUS_TYPE_NS(home, ModelInfo, id);
 DATABUS_TYPE_NS(home, ComputerCommand);
 
 namespace lumen::hub {
@@ -384,6 +385,7 @@ struct Bus::Impl
         , weatherSearches(databus::observer, "home_weather_search", databus::intent::state, where)
         , weatherCommands(databus::writer, "home_weather_command", databus::intent::event, where)
         , computers(databus::observer, "home_computer", databus::intent::state, where)
+        , models(databus::observer, "home_model", databus::intent::state, where)
         , computerCommands(databus::writer, "home_computer_command", databus::intent::event, where)
     {
     }
@@ -410,6 +412,7 @@ struct Bus::Impl
     databus::topic<home::WeatherSearch> weatherSearches;
     databus::topic<home::WeatherCommand> weatherCommands;
     databus::topic<home::Computer> computers;
+    databus::topic<home::ModelInfo> models;
     databus::topic<home::ComputerCommand> computerCommands;
     std::atomic<int32_t> hubReaders{ 0 };
     std::atomic<int32_t> sceneReaders{ 0 };
@@ -479,6 +482,8 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->weather);
     // The home's computers, kept the same way.
     stored(m->computers);
+    // Which version of the data model the hub speaks.
+    stored(m->models);
     // A search is a moment's question: each client's latest while the hub runs (TRANSIENT_LOCAL).
     m->weatherSearches.guarantees.transient_local();
     m->weatherSearches.history_depth(1);
@@ -521,6 +526,7 @@ bool Bus::open(const Options &o, std::string *error)
                                    std::pair{ "home_weather_search", m->weatherSearches.join() },
                                    std::pair{ "home_weather_command", m->weatherCommands.join() },
                                    std::pair{ "home_computer", m->computers.join() },
+                                   std::pair{ "home_model", m->models.join() },
                                    std::pair{ "home_computer_command", m->computerCommands.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
@@ -640,6 +646,16 @@ Updates Bus::take()
             u.goneComputers.push_back(row.key());
         else if (row.data().id[0] != '\0')
             u.computers.push_back(toRecord(row.data()));
+    }
+    for (const auto &row : m->models.updates()) {
+        if (!row.is_disposed() && row.data().id[0] != '\0') {
+            ModelRecord r;
+            r.major = row.data().major;
+            r.minor = row.data().minor;
+            r.hubVersion = row.data().hub_version;
+            r.updated = row.data().updated;
+            u.models.push_back(r);
+        }
     }
     return u;
 }
