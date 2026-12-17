@@ -30,6 +30,9 @@ class HubLink : public QObject
     // "off" (not enabled, or no Nexus), "looking" (on the bus, no hub yet), "connected", "error".
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool connected READ connected NOTIFY statusChanged)
+    // The hub is vouching for its lights (their liveliness, which it asserts every couple of seconds).
+    // False while it's on the bus but has gone quiet: the lights show what it last reported.
+    Q_PROPERTY(bool lightsCurrent READ lightsCurrent NOTIFY statusChanged)
     Q_PROPERTY(QString error READ error NOTIFY statusChanged)
     Q_PROPERTY(int deviceCount READ deviceCount NOTIFY statusChanged)
     // The hub is connected and keeps scenes (a hub from before scenes doesn't).
@@ -93,6 +96,7 @@ public:
 
     QString status() const;
     bool connected() const { return m_present; }
+    bool lightsCurrent() const { return m_lightsLive; }
     QString error() const { return m_error; }
     int deviceCount() const { return int(m_devices.size()); }
     bool keepsScenes() const { return m_present && m_keepsScenes; }
@@ -206,6 +210,7 @@ private:
     QString m_address;
     QString m_error;
     bool m_present = false;
+    bool m_lightsLive = true;
     bool m_keepsScenes = false;
     hub::Bus m_bus;
     std::atomic<bool> m_drainQueued{ false };

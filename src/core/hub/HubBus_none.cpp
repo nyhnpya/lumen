@@ -56,6 +56,11 @@ bool Bus::sendPlace(const std::string &, const PlaceRecord &)
     return false;
 }
 
+bool Bus::hubLightsLive() const
+{
+    return true;
+}
+
 bool Bus::hubKeepsScenes() const
 {
     return false;

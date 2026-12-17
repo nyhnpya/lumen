@@ -67,6 +67,10 @@ Flickable {
             }
         }
 
+        HubQuietBanner {
+            Layout.fillWidth: true
+        }
+
         GridLayout {
             Layout.fillWidth: true
             columns: view.narrow ? 2 : 4
@@ -80,7 +84,8 @@ Flickable {
                 value: App.rooms.onCount + " on"
                 detail: App.rooms.onCount === 0 ? "All " + App.rooms.deviceCount + " off"
                       : App.rooms.litRoomCount + (App.rooms.litRoomCount === 1 ? " room lit" : " rooms lit")
-                warning: App.rooms.notRespondingCount > 0 ? App.rooms.notRespondingCount + " not responding" : ""
+                warning: App.hub.connected && !App.hub.lightsCurrent ? "Hub gone quiet"
+                       : App.rooms.notRespondingCount > 0 ? App.rooms.notRespondingCount + " not responding" : ""
                 glow: App.rooms.litColors.length > 0 ? App.rooms.litColors[0] : "transparent"
             }
             SystemTile {

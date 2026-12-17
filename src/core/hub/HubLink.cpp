@@ -246,9 +246,12 @@ void HubLink::drain()
 
     const bool present = m_bus.hubPresent();
     const bool keepsScenes = m_bus.hubKeepsScenes();
-    const bool statusMoved = present != m_present || keepsScenes != m_keepsScenes || !u.devices.empty() || !gone.isEmpty();
+    const bool lightsLive = m_bus.hubLightsLive();
+    const bool statusMoved = present != m_present || keepsScenes != m_keepsScenes || lightsLive != m_lightsLive
+                             || !u.devices.empty() || !gone.isEmpty();
     m_present = present;
     m_keepsScenes = keepsScenes;
+    m_lightsLive = lightsLive;
     if (!changed.isEmpty())
         emit updated(changed);
     if (!gone.isEmpty())

@@ -430,6 +430,10 @@ public:
     bool hubPresent() const;
     // The hub keeps scenes: something reads the scene command topic (a hub before scenes doesn't).
     bool hubKeepsScenes() const;
+    // The hub is vouching for its lights: no writer of the light state topic has lost its liveliness.
+    // The hub asserts it from its main loop (MANUAL_BY_TOPIC), so a hub that stops, hangs or drops off
+    // the network goes quiet within its lease. The persistence service's writer is always live.
+    bool hubLightsLive() const;
 
     Updates take();
     bool send(const Command &command);

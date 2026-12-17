@@ -30,6 +30,7 @@ qt_add_qml_module(lumen
         qml/WeatherAddPopup.qml
         qml/WeatherSky.qml
         qml/ComputersView.qml
+        qml/HubQuietBanner.qml
         qml/Panel.qml
         qml/Pill.qml
         qml/SignalBars.qml

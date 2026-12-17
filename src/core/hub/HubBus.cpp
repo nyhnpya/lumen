@@ -413,6 +413,7 @@ struct Bus::Impl
     databus::topic<home::ComputerCommand> computerCommands;
     std::atomic<int32_t> hubReaders{ 0 };
     std::atomic<int32_t> sceneReaders{ 0 };
+    std::atomic<int32_t> lightWritersNotAlive{ 0 };
 };
 
 bool Bus::available()
@@ -457,6 +458,14 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->devices);
     stored(m->rooms);
     stored(m->states);
+    // Liveliness isn't asked for (any kind and lease matches, the persistence service's included):
+    // it's watched. The hub's writer offers MANUAL_BY_TOPIC, and a reader learns from that writer's
+    // own lease when it has gone quiet.
+    m->states.watch.on_liveliness_changed = [impl = m.get(), this](const databus::liveliness_status &s) {
+        impl->lightWritersNotAlive.store(s.not_alive_count);
+        if (onActivity)
+            onActivity();
+    };
     stored(m->targets);
     stored(m->places);
     stored(m->schedules);
@@ -538,6 +547,11 @@ bool Bus::isOpen() const
 bool Bus::hubPresent() const
 {
     return m && m->hubReaders.load() > 0;
+}
+
+bool Bus::hubLightsLive() const
+{
+    return m && m->lightWritersNotAlive.load() == 0;
 }
 
 bool Bus::hubKeepsScenes() const

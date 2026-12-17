@@ -86,6 +86,10 @@ Flickable {
             }
         }
 
+        HubQuietBanner {
+            Layout.fillWidth: true
+        }
+
         SetupNetworks {
             compact: true
             Layout.fillWidth: true
