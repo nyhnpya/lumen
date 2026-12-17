@@ -71,7 +71,7 @@ int main(int argc, char *argv[])
     QCommandLineOption scan(QStringLiteral("scan"), QStringLiteral("Extra unicast target: host[:port[-port]]."),
                             QStringLiteral("target"));
     QCommandLineOption noBroadcast(QStringLiteral("no-broadcast"), QStringLiteral("Only probe --scan targets."));
-    QCommandLineOption section(QStringLiteral("section"), QStringLiteral("Start in section n (0 Home, 1 Lights, 2 Climate, 3 Media, 4 Energy, 5 More, 6 Scenes … 10 Audit)."),
+    QCommandLineOption section(QStringLiteral("section"), QStringLiteral("Start in section n (0 Home, 1 Lights, 2 Climate, 3 Media, 4 Energy, 5 More, 6 Scenes … 10 Audit, 11 Computers)."),
                                QStringLiteral("n"), QStringLiteral("0"));
     QCommandLineOption screenshot(QStringLiteral("screenshot"),
                                   QStringLiteral("Development: save the window to this PNG after 4 s, then quit."),

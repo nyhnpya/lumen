@@ -16,6 +16,9 @@
 // two change often, so the persistence service keeps only the newest sample of each instance
 // (DURABILITY_SERVICE KEEP_LAST 1); the hub reads its weather areas back at start. And
 // home_weather_search, each client's last place search: TRANSIENT_LOCAL, the latest only, not kept.
+// Computers: home_computer_report from Lumen Agent (agent/) on each computer, every few seconds,
+// with an AUTOMATIC liveliness lease; home_computer, the hub's record of each (src/computers.c),
+// kept like the weather and marked missing when its agent goes quiet; home_computer_command.
 // DeviceSpec, PowerModel, PowerSample and EnergyHour are next.
 //
 // Ids: a LIFX light is "lifx-" and its serial in hex ("lifx-d073d5123456"); a LIFX group (room)
@@ -596,6 +599,67 @@ module home
         boolean busy;                   // asked; no answer yet
         string<160> error;
         long long updated;              // ms, when it was answered
+    };
+
+    // ---- Computers --------------------------------------------------------------------------------
+
+    // What Lumen Agent says about the computer it runs on, every report_ms. TRANSIENT_LOCAL, the
+    // latest per computer, with an AUTOMATIC liveliness lease of three reports: when the agent
+    // stops, the hub sees the computer go.
+    struct ComputerReport
+    {
+        @key string<48> id;             // "pi-" and /etc/machine-id
+        string<64> name;                // the host name, or the agent's config
+        string<96> model;               // "Raspberry Pi 5 Model B Rev 1.0"
+        string<96> os;                  // "Debian GNU/Linux 13 (trixie)"
+        string<48> address;             // its IPv4 address
+        string<24> version;             // the agent's: "0.1.0 (build 1)"
+        float watts;                    // 0 when it can't tell
+        boolean measured;               // read from a sensor, not estimated
+        string<160> source;             // how the watts were found
+        float cpu_percent;              // all cores, 0-100, since the last report
+        boolean has_temperature;
+        float temperature_c;            // the CPU's
+        long long uptime_s;
+        long report_ms;                 // how often it reports
+        long long sent_at;              // ms
+    };
+
+    // The hub's record of a computer: its last report, and whether its agent is there. Kept by the
+    // persistence service (the newest of each); a computer whose agent stops stays, missing, until
+    // it's forgotten.
+    struct Computer
+    {
+        @key string<48> id;
+        string<64> name;
+        string<96> model;
+        string<96> os;
+        string<48> address;
+        string<24> version;
+        float watts;                    // the last report's; the hub counts 0 while it's missing
+        boolean measured;
+        string<160> source;
+        float cpu_percent;
+        boolean has_temperature;
+        float temperature_c;
+        long long uptime_s;
+        long report_ms;
+        boolean present;                // its agent is reporting
+        long long first_seen;           // ms
+        long long last_seen;            // ms, its last report
+    };
+
+    enum ComputerAction
+    {
+        COMPUTER_FORGET                 // id: no longer one of the home's (disposed)
+    };
+
+    // A client acting on a computer. An event.
+    struct ComputerCommand
+    {
+        string<64> client;
+        ComputerAction action;
+        string<48> id;
     };
 
     // The estimated draw whenever it changes (a light turned on, dimmed, recoloured, lost power).

@@ -69,6 +69,11 @@ class HubLink : public QObject
     // This app's last place search, answered by the hub:
     // { text, results: [{ name, region, latitude, longitude, timeZone }], error, busy }.
     Q_PROPERTY(QVariantMap weatherSearch READ weatherSearch NOTIFY weatherSearchChanged)
+    // The home's computers, as their Lumen Agents report them, present ones first, then by name:
+    // { id, name, model, os, address, present (its agent is reporting), measured (watts from a sensor,
+    //   not estimated), watts, cpuPercent, temperatureC (NaN when not known), uptimeS, lastSeen (ms),
+    //   version (the agent's), source (how the watts were found) }.
+    Q_PROPERTY(QVariantList computers READ computers NOTIFY computersChanged)
 
 public:
     static inline const int kDefaultDomain = 157;
@@ -136,6 +141,9 @@ public:
     Q_INVOKABLE void weatherAdd(const QVariantMap &found);
     Q_INVOKABLE void weatherRemove(const QString &id);
     Q_INVOKABLE void weatherMove(const QString &id, int order);
+    QVariantList computers() const;
+    // No longer one of the home's: the hub forgets it (it comes back if its agent reports again).
+    Q_INVOKABLE void forgetComputer(const QString &id);
     // Ask a TV for something; what it does shows in `tvs`. Keys: up, down, left, right, select,
     // back, home, menu, volumeUp, volumeDown, mute, play, pause, stop, rewind, forward, channelUp,
     // channelDown, info, source. Inputs: HDMI (the next HDMI, pressed again). @return false if the hub isn't connected
@@ -179,6 +187,7 @@ signals:
     void energyChanged();
     void weatherChanged();
     void weatherSearchChanged();
+    void computersChanged();
 
 private:
     void reopen();
@@ -213,6 +222,7 @@ private:
     std::optional<hub::EnergyRecord> m_energy;
     QHash<QString, hub::WeatherRecord> m_weather;
     std::optional<hub::WeatherSearchRecord> m_weatherSearch;   // this app's
+    QHash<QString, hub::ComputerRecord> m_computers;
     QString m_searchText;   // asked; busy until the hub's answer to it comes
     bool m_searchBusy = false;
     hub::PlaceRecord m_place;

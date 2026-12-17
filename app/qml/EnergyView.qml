@@ -25,12 +25,14 @@ Flickable {
     property int picked: -1
     readonly property int shownMonth: picked >= 0 && picked < months.length ? picked : months.length - 1
 
-    // The hub's chart colours (validated together on the dark surface), one per system.
+    // The hub's chart colours (validated together on the dark surface), one per system. Computers'
+    // magenta adds no pair harder to tell apart than TV and Climate already are; every row is labelled.
     readonly property var systems: [
         { key: "light", name: "Lights", color: "#338ced" },
         { key: "tv", name: "TV", color: "#e76624" },
         { key: "receiver", name: "Stereo", color: "#00a888" },
         { key: "climate", name: "Climate", color: "#d28e05" },
+        { key: "computer", name: "Computers", color: "#d45bbf" },
     ]
     function system(kind) {
         return systems.find(s => s.key === (kind === "appletv" ? "tv" : kind)) || { name: kind, color: Theme.muted }

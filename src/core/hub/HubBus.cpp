@@ -30,6 +30,8 @@ DATABUS_TYPE_NS(home, EnergySummary, home_id);
 DATABUS_TYPE_NS(home, Weather, id);
 DATABUS_TYPE_NS(home, WeatherCommand);
 DATABUS_TYPE_NS(home, WeatherSearch, client);
+DATABUS_TYPE_NS(home, Computer, id);
+DATABUS_TYPE_NS(home, ComputerCommand);
 
 namespace lumen::hub {
 
@@ -265,6 +267,29 @@ WeatherRecord toRecord(const home::Weather &s)
     return r;
 }
 
+ComputerRecord toRecord(const home::Computer &s)
+{
+    ComputerRecord r;
+    r.id = s.id;
+    r.name = s.name;
+    r.model = s.model;
+    r.os = s.os;
+    r.address = s.address;
+    r.version = s.version;
+    r.watts = s.watts;
+    r.measured = s.measured;
+    r.source = s.source;
+    r.cpuPercent = s.cpu_percent;
+    r.hasTemperature = s.has_temperature;
+    r.temperatureC = s.temperature_c;
+    r.uptimeS = s.uptime_s;
+    r.reportMs = s.report_ms;
+    r.present = s.present;
+    r.firstSeen = s.first_seen;
+    r.lastSeen = s.last_seen;
+    return r;
+}
+
 WeatherSearchRecord toRecord(const home::WeatherSearch &s)
 {
     WeatherSearchRecord r;
@@ -358,6 +383,8 @@ struct Bus::Impl
         , weather(databus::observer, "home_weather", databus::intent::state, where)
         , weatherSearches(databus::observer, "home_weather_search", databus::intent::state, where)
         , weatherCommands(databus::writer, "home_weather_command", databus::intent::event, where)
+        , computers(databus::observer, "home_computer", databus::intent::state, where)
+        , computerCommands(databus::writer, "home_computer_command", databus::intent::event, where)
     {
     }
 
@@ -382,6 +409,8 @@ struct Bus::Impl
     databus::topic<home::Weather> weather;
     databus::topic<home::WeatherSearch> weatherSearches;
     databus::topic<home::WeatherCommand> weatherCommands;
+    databus::topic<home::Computer> computers;
+    databus::topic<home::ComputerCommand> computerCommands;
     std::atomic<int32_t> hubReaders{ 0 };
     std::atomic<int32_t> sceneReaders{ 0 };
 };
@@ -439,6 +468,8 @@ bool Bus::open(const Options &o, std::string *error)
     // PERSISTENT contract as the rest.
     stored(m->energy);
     stored(m->weather);
+    // The home's computers, kept the same way.
+    stored(m->computers);
     // A search is a moment's question: each client's latest while the hub runs (TRANSIENT_LOCAL).
     m->weatherSearches.guarantees.transient_local();
     m->weatherSearches.history_depth(1);
@@ -479,7 +510,9 @@ bool Bus::open(const Options &o, std::string *error)
                                    std::pair{ "home_energy", m->energy.join() },
                                    std::pair{ "home_weather", m->weather.join() },
                                    std::pair{ "home_weather_search", m->weatherSearches.join() },
-                                   std::pair{ "home_weather_command", m->weatherCommands.join() } }) {
+                                   std::pair{ "home_weather_command", m->weatherCommands.join() },
+                                   std::pair{ "home_computer", m->computers.join() },
+                                   std::pair{ "home_computer_command", m->computerCommands.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
             close();
@@ -587,6 +620,12 @@ Updates Bus::take()
     for (const auto &row : m->weatherSearches.updates()) {
         if (!row.is_disposed() && row.data().client[0] != '\0')
             u.weatherSearches.push_back(toRecord(row.data()));
+    }
+    for (const auto &row : m->computers.updates()) {
+        if (row.is_disposed())
+            u.goneComputers.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.computers.push_back(toRecord(row.data()));
     }
     return u;
 }
@@ -702,6 +741,17 @@ bool Bus::sendWeather(const std::string &client, WeatherAction action, const std
     c.order = order;
     copyText(c.text, text);
     return m->weatherCommands.put(c).ok();
+}
+
+bool Bus::sendForgetComputer(const std::string &client, const std::string &id)
+{
+    if (!m)
+        return false;
+    home::ComputerCommand c;
+    copyText(c.client, client);
+    c.action = home::COMPUTER_FORGET;
+    copyText(c.id, id);
+    return m->computerCommands.put(c).ok();
 }
 
 bool Bus::sendPlace(const std::string &client, const PlaceRecord &place)

@@ -108,6 +108,7 @@ void HubLink::reopen()
     m_energy.reset();
     m_weather.clear();
     m_weatherSearch.reset();
+    m_computers.clear();
     m_searchBusy = false;
     m_place = {};
     m_present = false;
@@ -136,6 +137,7 @@ void HubLink::reopen()
     emit energyChanged();
     emit weatherChanged();
     emit weatherSearchChanged();
+    emit computersChanged();
 }
 
 void HubLink::drain()
@@ -224,6 +226,12 @@ void HubLink::drain()
     for (const std::string &id : u.goneWeather)
         m_weather.remove(text(id));
 
+    const bool computers = !u.computers.empty() || !u.goneComputers.empty();
+    for (const hub::ComputerRecord &c : u.computers)
+        m_computers.insert(text(c.id), c);
+    for (const std::string &id : u.goneComputers)
+        m_computers.remove(text(id));
+
     bool searched = false;
     const std::string me = clientName();
     for (const hub::WeatherSearchRecord &s : u.weatherSearches) {
@@ -263,6 +271,8 @@ void HubLink::drain()
         emit weatherChanged();
     if (searched)
         emit weatherSearchChanged();
+    if (computers)
+        emit computersChanged();
 }
 
 const hub::RoomRecord *HubLink::room(const QString &id) const
@@ -576,6 +586,44 @@ QVariantMap HubLink::energy() const
 std::string HubLink::clientName()
 {
     return ("Lumen on " + QSysInfo::machineHostName()).toStdString();
+}
+
+QVariantList HubLink::computers() const
+{
+    QList<const hub::ComputerRecord *> list;
+    for (const hub::ComputerRecord &c : m_computers)
+        list << &c;
+    std::sort(list.begin(), list.end(), [](const hub::ComputerRecord *a, const hub::ComputerRecord *b) {
+        if (a->present != b->present)
+            return a->present;
+        return QString::compare(text(a->name), text(b->name), Qt::CaseInsensitive) < 0;
+    });
+    QVariantList out;
+    for (const hub::ComputerRecord *c : list) {
+        out << QVariantMap{
+            { QStringLiteral("id"), text(c->id) },
+            { QStringLiteral("name"), text(c->name) },
+            { QStringLiteral("model"), text(c->model) },
+            { QStringLiteral("os"), text(c->os) },
+            { QStringLiteral("address"), text(c->address) },
+            { QStringLiteral("present"), c->present },
+            { QStringLiteral("measured"), c->measured },
+            { QStringLiteral("watts"), c->watts },
+            { QStringLiteral("cpuPercent"), c->cpuPercent },
+            { QStringLiteral("temperatureC"), c->hasTemperature ? double(c->temperatureC) : qQNaN() },
+            { QStringLiteral("uptimeS"), qint64(c->uptimeS) },
+            { QStringLiteral("lastSeen"), qint64(c->lastSeen) },
+            { QStringLiteral("version"), text(c->version) },
+            { QStringLiteral("source"), text(c->source) },
+        };
+    }
+    return out;
+}
+
+void HubLink::forgetComputer(const QString &id)
+{
+    if (m_bus.isOpen())
+        m_bus.sendForgetComputer(clientName(), id.toStdString());
 }
 
 QVariantList HubLink::weather() const

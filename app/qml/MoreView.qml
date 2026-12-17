@@ -51,6 +51,17 @@ Flickable {
                     return n === 0 ? "Schedules for the lights" : n === 1 ? "1 schedule" : n + " schedules"
                 }
             }
+            Entry {
+                section: 11
+                glyph: Theme.icons.computers
+                title: "Computers"
+                detail: {
+                    const all = App.hub.computers || []
+                    const missing = all.filter(c => !c.present).length
+                    return all.length === 0 ? "Computers running Lumen Agent"
+                         : (all.length - missing) + " online" + (missing > 0 ? " · " + missing + " missing" : "")
+                }
+            }
         }
 
         Group {

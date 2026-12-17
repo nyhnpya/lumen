@@ -22,6 +22,7 @@ Rectangle {
         { name: "Settings", icon: Theme.icons.settings, under: 5 },
         { name: "Workbench", icon: Theme.icons.workbench, under: 5 },
         { name: "Audit", icon: Theme.icons.audit, under: 5 },
+        { name: "Computers", icon: Theme.icons.computers, under: 5 },
     ]
     // The sections on the bar, each with its place in `sections` (the view it opens).
     readonly property var shown: sections.map((s, i) => Object.assign({ index: i }, s))

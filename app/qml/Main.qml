@@ -115,6 +115,9 @@ ApplicationWindow {
                 workbench.show(device)
             }
         }
+        ComputersView {
+            narrow: window.narrow
+        }
     }
 
     BulbDrawer {

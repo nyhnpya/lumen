@@ -29,6 +29,7 @@ qt_add_qml_module(lumen
         qml/WeatherCard.qml
         qml/WeatherAddPopup.qml
         qml/WeatherSky.qml
+        qml/ComputersView.qml
         qml/Panel.qml
         qml/Pill.qml
         qml/SignalBars.qml

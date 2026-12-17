@@ -335,6 +335,28 @@ struct WeatherSearchRecord
     int64_t updated = 0;
 };
 
+// A computer of the home's, as Lumen Agent reports it and the hub keeps it (home.idl's Computer).
+struct ComputerRecord
+{
+    std::string id;
+    std::string name;
+    std::string model;
+    std::string os;
+    std::string address;
+    std::string version;
+    float watts = 0;
+    bool measured = false;
+    std::string source;
+    float cpuPercent = 0;
+    bool hasTemperature = false;
+    float temperatureC = 0;
+    int64_t uptimeS = 0;
+    int32_t reportMs = 0;
+    bool present = false;
+    int64_t firstSeen = 0;
+    int64_t lastSeen = 0;
+};
+
 // What a weather command asks for (home.idl's WeatherAction).
 enum class WeatherAction : int32_t { Add = 0, Remove = 1, Move = 2, Search = 3 };
 
@@ -362,6 +384,8 @@ struct Updates
     std::vector<WeatherRecord> weather;
     std::vector<std::string> goneWeather;
     std::vector<WeatherSearchRecord> weatherSearches;
+    std::vector<ComputerRecord> computers;
+    std::vector<std::string> goneComputers;
 
     bool empty() const
     {
@@ -369,7 +393,7 @@ struct Updates
                && targets.empty() && places.empty() && schedules.empty() && goneSchedules.empty() && scenes.empty()
                && goneScenes.empty() && receivers.empty() && goneReceivers.empty() && thermostats.empty()
                && goneThermostats.empty() && tvs.empty() && goneTvs.empty() && energy.empty() && weather.empty()
-               && goneWeather.empty() && weatherSearches.empty();
+               && goneWeather.empty() && weatherSearches.empty() && computers.empty() && goneComputers.empty();
     }
 };
 
@@ -432,6 +456,8 @@ public:
     // called `text`. The hub's answer is the Weather and WeatherSearch topics.
     bool sendWeather(const std::string &client, WeatherAction action, const std::string &id,
                      const WeatherFoundRecord &place, int32_t order, const std::string &text);
+    // Forget a computer: no longer one of the home's. The hub's answer is the Computer topic.
+    bool sendForgetComputer(const std::string &client, const std::string &id);
 
 private:
     struct Impl;

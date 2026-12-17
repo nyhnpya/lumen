@@ -83,6 +83,11 @@ bool Bus::sendWeather(const std::string &, WeatherAction, const std::string &, c
     return false;
 }
 
+bool Bus::sendForgetComputer(const std::string &, const std::string &)
+{
+    return false;
+}
+
 bool Bus::sendAv(const std::string &, const std::string &, AvAction, bool, int32_t, const std::string &)
 {
     return false;
