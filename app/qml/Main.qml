@@ -144,6 +144,14 @@ ApplicationWindow {
         height: window.height
         source: "PanelKeyboard.qml"
     }
+    // A timer gone off: over everything, keyboard included, on every screen.
+    TimerAlarm {
+        parent: Overlay.overlay.parent
+        z: Overlay.overlay.z + 2
+        width: window.width
+        height: window.height
+    }
+
     property real lift: 0
     Behavior on lift { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     function updateLift() {

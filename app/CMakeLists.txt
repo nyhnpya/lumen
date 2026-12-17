@@ -24,6 +24,9 @@ qt_add_qml_module(lumen
         qml/LumenCombo.qml
         qml/LumenField.qml
         qml/TouchSelection.qml
+        qml/TimerCard.qml
+        qml/TimerSetPopup.qml
+        qml/TimerAlarm.qml
         qml/PanelKeyboard.qml
         qml/DashboardView.qml
         qml/EnergyView.qml

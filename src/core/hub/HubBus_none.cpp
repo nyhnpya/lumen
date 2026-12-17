@@ -93,6 +93,11 @@ bool Bus::sendForgetComputer(const std::string &, const std::string &)
     return false;
 }
 
+bool Bus::sendTimer(const std::string &, TimerAction, const std::string &, const std::string &, int64_t)
+{
+    return false;
+}
+
 bool Bus::sendAv(const std::string &, const std::string &, AvAction, bool, int32_t, const std::string &)
 {
     return false;

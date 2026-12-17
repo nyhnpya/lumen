@@ -366,6 +366,24 @@ struct ComputerRecord
     int64_t lastSeen = 0;
 };
 
+// A countdown timer of the home's (home.idl's Timer, model 2.1).
+enum class TimerState : int32_t { Running = 0, Paused = 1, Ringing = 2 };
+struct TimerRecord
+{
+    std::string id;
+    std::string label;
+    TimerState state = TimerState::Running;
+    int64_t durationMs = 0;
+    int64_t endsAt = 0;        // ms, while running
+    int64_t remainingMs = 0;   // while paused
+    int64_t rangAt = 0;        // ms, once ringing
+    std::string createdBy;
+    int64_t created = 0;
+};
+
+// What a timer command asks for (home.idl's TimerAction).
+enum class TimerAction : int32_t { Start = 0, Pause = 1, Resume = 2, Add = 3, Cancel = 4, Dismiss = 5 };
+
 // What a weather command asks for (home.idl's WeatherAction).
 enum class WeatherAction : int32_t { Add = 0, Remove = 1, Move = 2, Search = 3 };
 
@@ -395,6 +413,8 @@ struct Updates
     std::vector<WeatherSearchRecord> weatherSearches;
     std::vector<ComputerRecord> computers;
     std::vector<std::string> goneComputers;
+    std::vector<TimerRecord> timers;
+    std::vector<std::string> goneTimers;
     std::vector<ModelRecord> models;
 
     bool empty() const
@@ -404,7 +424,7 @@ struct Updates
                && goneScenes.empty() && receivers.empty() && goneReceivers.empty() && thermostats.empty()
                && goneThermostats.empty() && tvs.empty() && goneTvs.empty() && energy.empty() && weather.empty()
                && goneWeather.empty() && weatherSearches.empty() && computers.empty() && goneComputers.empty()
-               && models.empty();
+               && timers.empty() && goneTimers.empty() && models.empty();
     }
 };
 
@@ -473,6 +493,10 @@ public:
                      const WeatherFoundRecord &place, int32_t order, const std::string &text);
     // Forget a computer: no longer one of the home's. The hub's answer is the Computer topic.
     bool sendForgetComputer(const std::string &client, const std::string &id);
+    // Set a timer (`label`, `durationMs`), or pause, resume, add `durationMs` to, cancel or dismiss
+    // one (`id`). The hub's answer is the Timer topic.
+    bool sendTimer(const std::string &client, TimerAction action, const std::string &id, const std::string &label,
+                   int64_t durationMs);
 
 private:
     struct Impl;

@@ -175,6 +175,44 @@ Flickable {
             }
         }
 
+        // Timers: the home's, from Lumen Hub, counting down; New timer sets one.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: App.hub.connected
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: "TIMERS"
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.weight: Font.Medium
+                    font.letterSpacing: 1.4
+                }
+                LumenButton {
+                    kind: "ghost"
+                    text: "+ New timer"
+                    onClicked: timerPopup.open()
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                visible: (App.hub.timers || []).length > 0
+                spacing: 10
+                Repeater {
+                    model: App.hub.timers
+                    delegate: TimerCard {
+                        required property var modelData
+                        timer: modelData
+                        width: view.narrow ? (column.width - 10) / 2 : implicitWidth
+                    }
+                }
+            }
+        }
+
         // Scenes: one tap each. The full list, and making them, is in More › Scenes.
         ColumnLayout {
             Layout.fillWidth: true
@@ -220,6 +258,8 @@ Flickable {
             }
         }
     }
+
+    TimerSetPopup { id: timerPopup }
 
     // A system at a glance: its name, the one number that matters, a line under it. Tap to open.
     component SystemTile: AbstractButton {

@@ -85,6 +85,10 @@ class HubLink : public QObject
     //   not estimated), watts, cpuPercent, temperatureC (NaN when not known), uptimeS, lastSeen (ms),
     //   version (the agent's), source (how the watts were found) }.
     Q_PROPERTY(QVariantList computers READ computers NOTIFY computersChanged)
+    // The home's timers, soonest first (ringing ones before all): { id, label, state ("running",
+    // "paused", "ringing"), durationMs, endsAt (ms, while running), remainingMs (while paused),
+    // rangAt (ms, once ringing), createdBy }. The hub keeps them; any screen can act on any.
+    Q_PROPERTY(QVariantList timers READ timers NOTIFY timersChanged)
 
 public:
     static inline const int kDefaultDomain = 157;
@@ -161,6 +165,16 @@ public:
     QVariantList computers() const;
     // No longer one of the home's: the hub forgets it (it comes back if its agent reports again).
     Q_INVOKABLE void forgetComputer(const QString &id);
+    QVariantList timers() const;
+    // A new timer of `ms` (a second to a day), with an optional label. @return false if the hub isn't connected.
+    Q_INVOKABLE bool startTimer(const QString &label, qint64 ms);
+    Q_INVOKABLE void pauseTimer(const QString &id);
+    Q_INVOKABLE void resumeTimer(const QString &id);
+    // `ms` more; a ringing timer starts again with it.
+    Q_INVOKABLE void addToTimer(const QString &id, qint64 ms);
+    Q_INVOKABLE void cancelTimer(const QString &id);
+    // Silences a ringing timer, on every screen.
+    Q_INVOKABLE void dismissTimer(const QString &id);
     // Ask a TV for something; what it does shows in `tvs`. Keys: up, down, left, right, select,
     // back, home, menu, volumeUp, volumeDown, mute, play, pause, stop, rewind, forward, channelUp,
     // channelDown, info, source. Inputs: HDMI (the next HDMI, pressed again). @return false if the hub isn't connected
@@ -205,6 +219,7 @@ signals:
     void weatherChanged();
     void weatherSearchChanged();
     void computersChanged();
+    void timersChanged();
     void modelChanged();
 
 private:
@@ -243,6 +258,7 @@ private:
     QHash<QString, hub::WeatherRecord> m_weather;
     std::optional<hub::WeatherSearchRecord> m_weatherSearch;   // this app's
     QHash<QString, hub::ComputerRecord> m_computers;
+    QHash<QString, hub::TimerRecord> m_timers;
     QString m_searchText;   // asked; busy until the hub's answer to it comes
     bool m_searchBusy = false;
     hub::PlaceRecord m_place;

@@ -109,6 +109,7 @@ void HubLink::reopen()
     m_weather.clear();
     m_weatherSearch.reset();
     m_computers.clear();
+    m_timers.clear();
     m_searchBusy = false;
     m_place = {};
     m_present = false;
@@ -138,6 +139,7 @@ void HubLink::reopen()
     emit weatherChanged();
     emit weatherSearchChanged();
     emit computersChanged();
+    emit timersChanged();
 }
 
 void HubLink::drain()
@@ -232,6 +234,12 @@ void HubLink::drain()
     for (const std::string &id : u.goneComputers)
         m_computers.remove(text(id));
 
+    const bool timers = !u.timers.empty() || !u.goneTimers.empty();
+    for (const hub::TimerRecord &t : u.timers)
+        m_timers.insert(text(t.id), t);
+    for (const std::string &id : u.goneTimers)
+        m_timers.remove(text(id));
+
     const bool model = !u.models.empty();
     for (const hub::ModelRecord &r : u.models)
         m_model = r;
@@ -280,6 +288,8 @@ void HubLink::drain()
         emit weatherSearchChanged();
     if (computers)
         emit computersChanged();
+    if (timers)
+        emit timersChanged();
     if (model)
         emit modelChanged();
 }
@@ -633,6 +643,80 @@ void HubLink::forgetComputer(const QString &id)
 {
     if (m_bus.isOpen())
         m_bus.sendForgetComputer(clientName(), id.toStdString());
+}
+
+QVariantList HubLink::timers() const
+{
+    QList<const hub::TimerRecord *> list;
+    for (const hub::TimerRecord &t : m_timers)
+        list << &t;
+    // Ringing first (longest ringing first), then running by when each ends, then paused by what's left.
+    const auto rank = [](const hub::TimerRecord *t) {
+        return t->state == hub::TimerState::Ringing ? 0 : t->state == hub::TimerState::Running ? 1 : 2;
+    };
+    const auto when = [](const hub::TimerRecord *t) {
+        return t->state == hub::TimerState::Ringing ? t->rangAt
+               : t->state == hub::TimerState::Running ? t->endsAt
+                                                      : t->remainingMs;
+    };
+    std::sort(list.begin(), list.end(), [&](const hub::TimerRecord *a, const hub::TimerRecord *b) {
+        if (rank(a) != rank(b))
+            return rank(a) < rank(b);
+        return when(a) < when(b);
+    });
+    QVariantList out;
+    for (const hub::TimerRecord *t : list) {
+        const char *state = t->state == hub::TimerState::Ringing ? "ringing"
+                            : t->state == hub::TimerState::Paused ? "paused"
+                                                                  : "running";
+        out << QVariantMap{
+            { QStringLiteral("id"), text(t->id) },
+            { QStringLiteral("label"), text(t->label) },
+            { QStringLiteral("state"), QString::fromLatin1(state) },
+            { QStringLiteral("durationMs"), qint64(t->durationMs) },
+            { QStringLiteral("endsAt"), qint64(t->endsAt) },
+            { QStringLiteral("remainingMs"), qint64(t->remainingMs) },
+            { QStringLiteral("rangAt"), qint64(t->rangAt) },
+            { QStringLiteral("createdBy"), text(t->createdBy) },
+        };
+    }
+    return out;
+}
+
+bool HubLink::startTimer(const QString &label, qint64 ms)
+{
+    return m_bus.isOpen()
+           && m_bus.sendTimer(clientName(), hub::TimerAction::Start, std::string(), label.trimmed().toStdString(), ms);
+}
+
+void HubLink::pauseTimer(const QString &id)
+{
+    if (m_bus.isOpen())
+        m_bus.sendTimer(clientName(), hub::TimerAction::Pause, id.toStdString(), std::string(), 0);
+}
+
+void HubLink::resumeTimer(const QString &id)
+{
+    if (m_bus.isOpen())
+        m_bus.sendTimer(clientName(), hub::TimerAction::Resume, id.toStdString(), std::string(), 0);
+}
+
+void HubLink::addToTimer(const QString &id, qint64 ms)
+{
+    if (m_bus.isOpen())
+        m_bus.sendTimer(clientName(), hub::TimerAction::Add, id.toStdString(), std::string(), ms);
+}
+
+void HubLink::cancelTimer(const QString &id)
+{
+    if (m_bus.isOpen())
+        m_bus.sendTimer(clientName(), hub::TimerAction::Cancel, id.toStdString(), std::string(), 0);
+}
+
+void HubLink::dismissTimer(const QString &id)
+{
+    if (m_bus.isOpen())
+        m_bus.sendTimer(clientName(), hub::TimerAction::Dismiss, id.toStdString(), std::string(), 0);
 }
 
 QVariantList HubLink::weather() const

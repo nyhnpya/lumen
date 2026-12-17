@@ -33,6 +33,8 @@ DATABUS_TYPE_NS(home, WeatherSearch, client);
 DATABUS_TYPE_NS(home, Computer, id);
 DATABUS_TYPE_NS(home, ModelInfo, id);
 DATABUS_TYPE_NS(home, ComputerCommand);
+DATABUS_TYPE_NS(home, Timer, id);
+DATABUS_TYPE_NS(home, TimerCommand);
 
 namespace lumen::hub {
 
@@ -291,6 +293,21 @@ ComputerRecord toRecord(const home::Computer &s)
     return r;
 }
 
+TimerRecord toRecord(const home::Timer &s)
+{
+    TimerRecord r;
+    r.id = s.id;
+    r.label = s.label;
+    r.state = static_cast<TimerState>(s.state);
+    r.durationMs = s.duration_ms;
+    r.endsAt = s.ends_at;
+    r.remainingMs = s.remaining_ms;
+    r.rangAt = s.rang_at;
+    r.createdBy = s.created_by;
+    r.created = s.created;
+    return r;
+}
+
 WeatherSearchRecord toRecord(const home::WeatherSearch &s)
 {
     WeatherSearchRecord r;
@@ -387,6 +404,8 @@ struct Bus::Impl
         , computers(databus::observer, "home_computer", databus::intent::state, where)
         , models(databus::observer, "home_model", databus::intent::state, where)
         , computerCommands(databus::writer, "home_computer_command", databus::intent::event, where)
+        , timers(databus::observer, "home_timer", databus::intent::state, where)
+        , timerCommands(databus::writer, "home_timer_command", databus::intent::event, where)
     {
     }
 
@@ -414,6 +433,8 @@ struct Bus::Impl
     databus::topic<home::Computer> computers;
     databus::topic<home::ModelInfo> models;
     databus::topic<home::ComputerCommand> computerCommands;
+    databus::topic<home::Timer> timers;
+    databus::topic<home::TimerCommand> timerCommands;
     std::atomic<int32_t> hubReaders{ 0 };
     std::atomic<int32_t> sceneReaders{ 0 };
     std::atomic<int32_t> lightWritersNotAlive{ 0 };
@@ -482,6 +503,8 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->weather);
     // The home's computers, kept the same way.
     stored(m->computers);
+    // Timers, kept the same way while each is set (model 2.1).
+    stored(m->timers);
     // Which version of the data model the hub speaks.
     stored(m->models);
     // A search is a moment's question: each client's latest while the hub runs (TRANSIENT_LOCAL).
@@ -527,7 +550,9 @@ bool Bus::open(const Options &o, std::string *error)
                                    std::pair{ "home_weather_command", m->weatherCommands.join() },
                                    std::pair{ "home_computer", m->computers.join() },
                                    std::pair{ "home_model", m->models.join() },
-                                   std::pair{ "home_computer_command", m->computerCommands.join() } }) {
+                                   std::pair{ "home_computer_command", m->computerCommands.join() },
+                                   std::pair{ "home_timer", m->timers.join() },
+                                   std::pair{ "home_timer_command", m->timerCommands.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
             close();
@@ -646,6 +671,12 @@ Updates Bus::take()
             u.goneComputers.push_back(row.key());
         else if (row.data().id[0] != '\0')
             u.computers.push_back(toRecord(row.data()));
+    }
+    for (const auto &row : m->timers.updates()) {
+        if (row.is_disposed())
+            u.goneTimers.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.timers.push_back(toRecord(row.data()));
     }
     for (const auto &row : m->models.updates()) {
         if (!row.is_disposed() && row.data().id[0] != '\0') {
@@ -782,6 +813,20 @@ bool Bus::sendForgetComputer(const std::string &client, const std::string &id)
     c.action = home::COMPUTER_FORGET;
     copyText(c.id, id);
     return m->computerCommands.put(c).ok();
+}
+
+bool Bus::sendTimer(const std::string &client, TimerAction action, const std::string &id, const std::string &label,
+                    int64_t durationMs)
+{
+    if (!m)
+        return false;
+    home::TimerCommand c;
+    copyText(c.client, client);
+    c.action = static_cast<home::TimerAction>(action);
+    copyText(c.id, id);
+    copyText(c.label, label);
+    c.duration_ms = durationMs;
+    return m->timerCommands.put(c).ok();
 }
 
 bool Bus::sendPlace(const std::string &client, const PlaceRecord &place)

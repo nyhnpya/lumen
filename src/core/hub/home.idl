@@ -19,6 +19,8 @@
 // Computers: home_computer_report from Lumen Agent (agent/) on each computer, every few seconds,
 // with an AUTOMATIC liveliness lease; home_computer, the hub's record of each (src/computers.c),
 // kept like the weather and marked missing when its agent goes quiet; home_computer_command.
+// Timers: home_timer (src/timers.c), kept like the weather while each runs, disposed when it's
+// cancelled or done; home_timer_command from clients.
 // DeviceSpec, PowerModel, PowerSample and EnergyHour are next.
 //
 // Ids: a LIFX light is "lifx-" and its serial in hex ("lifx-d073d5123456"); a LIFX group (room)
@@ -27,7 +29,7 @@
 // Units: brightness and saturation 0-1, hue degrees 0-360, colour temperature kelvin, power
 // watts, energy watt-hours, times milliseconds since the Unix epoch (UTC).
 //
-// Versioning. MODEL_VERSION 2.0
+// Versioning. MODEL_VERSION 2.1
 // (that line is read by the hub's and the apps' builds; the hub publishes it on home_model.)
 // Every struct is @mutable, each member numbered with @id: a reader skips members it doesn't know
 // and leaves ones it lacks at their defaults, so the model grows without breaking older apps, the
@@ -731,6 +733,53 @@ module home
         @id(5) long seconds_standby;           // off in the app, still drawing
         @id(6) long seconds_unreachable;       // counted as 0 W
         @id(7) PowerSource basis;
+    };
+
+    // ---- Timers (2.1) ----------------------------------------------------------------------------
+
+    enum TimerState
+    {
+        TIMER_RUNNING,                  // counting down to ends_at
+        TIMER_PAUSED,                   // stopped with remaining_ms to go
+        TIMER_RINGING                   // reached zero at rang_at; rings until dismissed (or ten minutes)
+    };
+
+    // A countdown timer, the home's: every screen shows it and any can pause, add to or stop it.
+    // Kept like the weather (the newest of each) so it outlives a restart; disposed once it's
+    // cancelled or dismissed.
+    @mutable
+    struct Timer
+    {
+        @id(1) @key string<32> id;             // "t" and a number
+        @id(2) string<48> label;               // "Pasta"; "" for none
+        @id(3) TimerState state;
+        @id(4) long long duration_ms;          // as set, and any time added
+        @id(5) long long ends_at;              // ms, while running
+        @id(6) long long remaining_ms;         // while paused
+        @id(7) long long rang_at;              // ms, once ringing
+        @id(8) string<64> created_by;          // the client that set it
+        @id(9) long long created;              // ms
+    };
+
+    enum TimerAction
+    {
+        TIMER_START,                    // label, duration_ms: a new timer
+        TIMER_PAUSE,                    // id
+        TIMER_RESUME,                   // id
+        TIMER_ADD,                      // id, duration_ms more (a ringing timer starts again with it)
+        TIMER_CANCEL,                   // id: stopped and gone
+        TIMER_DISMISS                   // id: a ringing timer silenced and gone
+    };
+
+    // A client setting or acting on a timer. An event; the outcome is home_timer.
+    @mutable
+    struct TimerCommand
+    {
+        @id(1) string<64> client;
+        @id(2) TimerAction action;
+        @id(3) string<32> id;
+        @id(4) string<48> label;
+        @id(5) long long duration_ms;
     };
 
     // ---- The model itself ------------------------------------------------------------------------
