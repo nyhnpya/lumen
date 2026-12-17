@@ -10,7 +10,9 @@ QtObject {
 
     // 12- or 24-hour, as the system's locale writes times ("h:mm AP" or "HH:mm").
     readonly property bool twelveHour: /a/i.test(Qt.locale().timeFormat(Locale.ShortFormat))
-    readonly property string time: Qt.formatTime(now, twelveHour ? "h:mm" : "HH:mm")
+    // The hour by hand when 12-hour: Qt only counts "h" in twelves when AP is in the same format.
+    readonly property string time: twelveHour ? (now.getHours() % 12 || 12) + Qt.formatTime(now, ":mm")
+                                              : Qt.formatTime(now, "HH:mm")
     readonly property string meridiem: twelveHour ? Qt.formatTime(now, "AP") : ""
     readonly property string date: Qt.formatDate(now, "dddd, MMMM d")
 
