@@ -27,6 +27,9 @@ DATABUS_TYPE_NS(home, ThermostatCommand);
 DATABUS_TYPE_NS(home, Tv, id);
 DATABUS_TYPE_NS(home, TvCommand);
 DATABUS_TYPE_NS(home, EnergySummary, home_id);
+DATABUS_TYPE_NS(home, Weather, id);
+DATABUS_TYPE_NS(home, WeatherCommand);
+DATABUS_TYPE_NS(home, WeatherSearch, client);
 
 namespace lumen::hub {
 
@@ -229,6 +232,54 @@ EnergyRecord toRecord(const home::EnergySummary &s)
     return r;
 }
 
+WeatherRecord toRecord(const home::Weather &s)
+{
+    WeatherRecord r;
+    r.id = s.id;
+    r.name = s.name;
+    r.region = s.region;
+    r.latitude = s.latitude;
+    r.longitude = s.longitude;
+    r.timeZone = s.time_zone;
+    r.order = s.order;
+    r.isHome = s.is_home;
+    r.unit = s.unit;
+    r.temperature = s.temperature;
+    r.feelsLike = s.feels_like;
+    r.humidity = s.humidity;
+    r.windSpeed = s.wind_speed;
+    r.windDirection = s.wind_direction;
+    r.code = s.code;
+    r.isDay = s.is_day;
+    r.utcOffset = s.utc_offset;
+    for (uint32_t i = 0; i < s.hours.length; ++i) {
+        const home::WeatherHour &h = s.hours.data[i];
+        r.hours.push_back({ h.time, h.temperature, h.code, h.precip_chance });
+    }
+    for (uint32_t i = 0; i < s.days.length; ++i) {
+        const home::WeatherDay &d = s.days.data[i];
+        r.days.push_back({ d.date, d.high, d.low, d.code, d.precip_chance, d.sunrise, d.sunset });
+    }
+    r.updated = s.updated;
+    r.error = s.error;
+    return r;
+}
+
+WeatherSearchRecord toRecord(const home::WeatherSearch &s)
+{
+    WeatherSearchRecord r;
+    r.client = s.client;
+    r.text = s.text;
+    for (uint32_t i = 0; i < s.results.length; ++i) {
+        const home::WeatherFound &f = s.results.data[i];
+        r.results.push_back({ f.name, f.region, f.latitude, f.longitude, f.time_zone });
+    }
+    r.busy = s.busy;
+    r.error = s.error;
+    r.updated = s.updated;
+    return r;
+}
+
 home::Scene toSample(const SceneRecord &r)
 {
     home::Scene s;
@@ -304,6 +355,9 @@ struct Bus::Impl
         , tvs(databus::observer, "home_tv", databus::intent::state, where)
         , tvCommands(databus::writer, "home_tv_command", databus::intent::event, where)
         , energy(databus::observer, "home_energy", databus::intent::state, where)
+        , weather(databus::observer, "home_weather", databus::intent::state, where)
+        , weatherSearches(databus::observer, "home_weather_search", databus::intent::state, where)
+        , weatherCommands(databus::writer, "home_weather_command", databus::intent::event, where)
     {
     }
 
@@ -325,6 +379,9 @@ struct Bus::Impl
     databus::topic<home::Tv> tvs;
     databus::topic<home::TvCommand> tvCommands;
     databus::topic<home::EnergySummary> energy;
+    databus::topic<home::Weather> weather;
+    databus::topic<home::WeatherSearch> weatherSearches;
+    databus::topic<home::WeatherCommand> weatherCommands;
     std::atomic<int32_t> hubReaders{ 0 };
     std::atomic<int32_t> sceneReaders{ 0 };
 };
@@ -378,11 +435,14 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->receivers);
     stored(m->thermostats);
     stored(m->tvs);
-    // Energy changes every few seconds, so the hub keeps only the latest (TRANSIENT_LOCAL), and
-    // nothing is persisted.
-    m->energy.guarantees.transient_local();
-    m->energy.history_depth(1);
-    m->energy.watch.on_data_available = [this] {
+    // Energy and weather change often: the persistence service keeps the newest of each, the same
+    // PERSISTENT contract as the rest.
+    stored(m->energy);
+    stored(m->weather);
+    // A search is a moment's question: each client's latest while the hub runs (TRANSIENT_LOCAL).
+    m->weatherSearches.guarantees.transient_local();
+    m->weatherSearches.history_depth(1);
+    m->weatherSearches.watch.on_data_available = [this] {
         if (onActivity)
             onActivity();
     };
@@ -416,7 +476,10 @@ bool Bus::open(const Options &o, std::string *error)
                                    std::pair{ "home_thermostat_command", m->thermostatCommands.join() },
                                    std::pair{ "home_tv", m->tvs.join() },
                                    std::pair{ "home_tv_command", m->tvCommands.join() },
-                                   std::pair{ "home_energy", m->energy.join() } }) {
+                                   std::pair{ "home_energy", m->energy.join() },
+                                   std::pair{ "home_weather", m->weather.join() },
+                                   std::pair{ "home_weather_search", m->weatherSearches.join() },
+                                   std::pair{ "home_weather_command", m->weatherCommands.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
             close();
@@ -515,6 +578,16 @@ Updates Bus::take()
         if (!row.is_disposed() && row.data().home_id[0] != '\0')
             u.energy.push_back(toRecord(row.data()));
     }
+    for (const auto &row : m->weather.updates()) {
+        if (row.is_disposed())
+            u.goneWeather.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.weather.push_back(toRecord(row.data()));
+    }
+    for (const auto &row : m->weatherSearches.updates()) {
+        if (!row.is_disposed() && row.data().client[0] != '\0')
+            u.weatherSearches.push_back(toRecord(row.data()));
+    }
     return u;
 }
 
@@ -610,6 +683,25 @@ bool Bus::sendTv(const std::string &client, const std::string &tvId, TvAction ac
     c.on = on;
     copyText(c.text, text);
     return m->tvCommands.put(c).ok();
+}
+
+bool Bus::sendWeather(const std::string &client, WeatherAction action, const std::string &id,
+                      const WeatherFoundRecord &place, int32_t order, const std::string &text)
+{
+    if (!m)
+        return false;
+    home::WeatherCommand c;
+    copyText(c.client, client);
+    c.action = static_cast<home::WeatherAction>(action);
+    copyText(c.id, id);
+    copyText(c.name, place.name);
+    copyText(c.region, place.region);
+    c.latitude = place.latitude;
+    c.longitude = place.longitude;
+    copyText(c.time_zone, place.timeZone);
+    c.order = order;
+    copyText(c.text, text);
+    return m->weatherCommands.put(c).ok();
 }
 
 bool Bus::sendPlace(const std::string &client, const PlaceRecord &place)

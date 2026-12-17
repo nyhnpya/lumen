@@ -32,6 +32,7 @@ Flickable {
     readonly property var appleTv: App.hub.tvs.find(t => t.kind === "appletv") || null
     readonly property var receiver: App.hub.receivers.length > 0 ? App.hub.receivers[0] : null
     readonly property var energy: App.hub.energy || ({})
+    readonly property var outdoor: (App.hub.weather || []).find(w => w.isHome) || null
 
     function degrees(t, c) { return (t.scale === "F" ? Math.round(c * 9 / 5 + 32) : Math.round(c * 2) / 2) + "°" }
     function appName(t) {
@@ -97,6 +98,7 @@ Flickable {
                       : t.mode === "heat-cool" ? view.degrees(t, t.targetLow) + "–" + view.degrees(t, t.targetHigh)
                       : "Set to " + view.degrees(t, t.target)
                 glow: t && t.heating ? "#ff8a4c" : t && t.cooling ? "#6ab8ff" : "transparent"
+                note: view.outdoor && view.outdoor.error === "" ? Math.round(view.outdoor.temperature) + "° outside" : ""
             }
             SystemTile {
                 readonly property bool tvOn: view.tv !== null && view.tv.power === "on"
@@ -179,6 +181,7 @@ Flickable {
         property string value
         property string detail
         property string warning
+        property string note
         property color glow: "transparent"
 
         Layout.fillWidth: true
@@ -245,6 +248,15 @@ Flickable {
                     width: parent.width
                     elide: Text.ElideRight
                     text: tile.detail
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                }
+                Text {
+                    visible: tile.note !== ""
+                    width: parent.width
+                    elide: Text.ElideRight
+                    text: tile.note
                     color: Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeSmall

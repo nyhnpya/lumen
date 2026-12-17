@@ -269,6 +269,75 @@ struct EnergyRecord
     int64_t updated = 0;
 };
 
+// An area's weather, as the hub fetched it (home.idl's Weather): the home's ("home") or one added.
+struct WeatherHourRecord
+{
+    int64_t time = 0;        // ms, the hour's start
+    double temperature = 0;
+    int32_t code = 0;        // WMO weather code
+    double precipChance = 0; // percent
+};
+
+struct WeatherDayRecord
+{
+    int64_t date = 0;        // ms, the area's midnight
+    double high = 0;
+    double low = 0;
+    int32_t code = 0;
+    double precipChance = 0;
+    int64_t sunrise = 0;     // ms; 0 when the sun doesn't rise
+    int64_t sunset = 0;
+};
+
+struct WeatherRecord
+{
+    std::string id;
+    std::string name;
+    std::string region;
+    double latitude = 0;
+    double longitude = 0;
+    std::string timeZone;
+    int32_t order = 0;       // the home's 0
+    bool isHome = false;
+    std::string unit;        // "F" (mph) or "C" (km/h)
+    double temperature = 0;
+    double feelsLike = 0;
+    double humidity = 0;
+    double windSpeed = 0;
+    double windDirection = 0;
+    int32_t code = 0;
+    bool isDay = true;
+    int32_t utcOffset = 0;   // seconds: the area's clock now
+    std::vector<WeatherHourRecord> hours;
+    std::vector<WeatherDayRecord> days;   // today first
+    int64_t updated = 0;     // ms; 0 until fetched
+    std::string error;
+};
+
+// A place a search found (home.idl's WeatherFound).
+struct WeatherFoundRecord
+{
+    std::string name;
+    std::string region;
+    double latitude = 0;
+    double longitude = 0;
+    std::string timeZone;
+};
+
+// A client's last place search (home.idl's WeatherSearch).
+struct WeatherSearchRecord
+{
+    std::string client;
+    std::string text;
+    std::vector<WeatherFoundRecord> results;
+    bool busy = false;
+    std::string error;
+    int64_t updated = 0;
+};
+
+// What a weather command asks for (home.idl's WeatherAction).
+enum class WeatherAction : int32_t { Add = 0, Remove = 1, Move = 2, Search = 3 };
+
 // What arrived since the last take(): the newest of each, and what was disposed.
 struct Updates
 {
@@ -290,13 +359,17 @@ struct Updates
     std::vector<TvRecord> tvs;
     std::vector<std::string> goneTvs;
     std::vector<EnergyRecord> energy;
+    std::vector<WeatherRecord> weather;
+    std::vector<std::string> goneWeather;
+    std::vector<WeatherSearchRecord> weatherSearches;
 
     bool empty() const
     {
         return devices.empty() && goneDevices.empty() && rooms.empty() && goneRooms.empty() && states.empty()
                && targets.empty() && places.empty() && schedules.empty() && goneSchedules.empty() && scenes.empty()
                && goneScenes.empty() && receivers.empty() && goneReceivers.empty() && thermostats.empty()
-               && goneThermostats.empty() && tvs.empty() && goneTvs.empty() && energy.empty();
+               && goneThermostats.empty() && tvs.empty() && goneTvs.empty() && energy.empty() && weather.empty()
+               && goneWeather.empty() && weatherSearches.empty();
     }
 };
 
@@ -355,6 +428,10 @@ public:
     // Ask a TV for something: `on` for power, `text` for a key, an app's id or an input. Its answer
     // is the Tv topic.
     bool sendTv(const std::string &client, const std::string &tvId, TvAction action, bool on, const std::string &text);
+    // Add an area (a found place), remove or move one (`id`, to `order`), or search for places
+    // called `text`. The hub's answer is the Weather and WeatherSearch topics.
+    bool sendWeather(const std::string &client, WeatherAction action, const std::string &id,
+                     const WeatherFoundRecord &place, int32_t order, const std::string &text);
 
 private:
     struct Impl;

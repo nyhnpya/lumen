@@ -11,9 +11,12 @@
 // home_light_command, home_schedule_command and home_place_command. AV receivers: home_av_receiver
 // (published by lumen-hub, src/receiver.c) and home_av_command (from clients). Thermostats:
 // home_thermostat (src/nest.c) and home_thermostat_command. TVs: home_tv (src/tv.c, a Samsung, and
-// src/appletv.c, an Apple TV) and home_tv_command. Energy: home_energy (src/energy.c), the one
-// topic that isn't PERSISTENT: it's TRANSIENT_LOCAL, the latest sample only, republished as it
-// changes. DeviceSpec, PowerModel, PowerSample and EnergyHour are next.
+// src/appletv.c, an Apple TV) and home_tv_command. Energy: home_energy (src/energy.c). Weather:
+// home_weather (src/weather.c), one instance per area, and home_weather_command from clients. Those
+// two change often, so the persistence service keeps only the newest sample of each instance
+// (DURABILITY_SERVICE KEEP_LAST 1); the hub reads its weather areas back at start. And
+// home_weather_search, each client's last place search: TRANSIENT_LOCAL, the latest only, not kept.
+// DeviceSpec, PowerModel, PowerSample and EnergyHour are next.
 //
 // Ids: a LIFX light is "lifx-" and its serial in hex ("lifx-d073d5123456"); a LIFX group (room)
 // is "lifx-" and its UUID in hex.
@@ -488,7 +491,7 @@ module home
     };
 
     // The whole home's energy: now, today, this month, and month by month. Republished as it
-    // changes, at most every few seconds; only the latest sample is kept (TRANSIENT_LOCAL).
+    // changes, at most every few seconds; the persistence service keeps only the newest.
     struct EnergySummary
     {
         @key string<16> home_id;        // "home"
@@ -498,6 +501,101 @@ module home
         sequence<EnergyUse, 128> devices;   // most used this month first
         sequence<EnergyMonth, 12> months;   // the last 12, oldest first; this month last
         long long updated;              // ms
+    };
+
+    // ---- Weather ------------------------------------------------------------------------------
+
+    // An hour of an area's forecast.
+    struct WeatherHour
+    {
+        long long time;                 // ms, the hour's start
+        float temperature;              // in the area's unit
+        short code;                     // WMO weather code
+        float precip_chance;            // percent
+    };
+
+    // A day of an area's forecast, in the area's own time.
+    struct WeatherDay
+    {
+        long long date;                 // ms, the area's midnight
+        float high;
+        float low;
+        short code;                     // WMO weather code
+        float precip_chance;            // percent, the day's most
+        long long sunrise;              // ms; 0 when the sun doesn't rise
+        long long sunset;
+    };
+
+    // An area's weather: the home's own (id "home", from its Place) or one the household added.
+    // Fetched by the hub from Open-Meteo every few minutes; disposed when the area is removed.
+    struct Weather
+    {
+        @key string<16> id;             // "home", or "w" and a number
+        string<64> name;                // "Honolulu"
+        string<64> region;              // "Hawaii, United States"
+        double latitude;
+        double longitude;
+        string<48> time_zone;           // IANA
+        long order;                     // place in the list; the home's is 0
+        boolean is_home;
+        string<2> unit;                 // "F" (wind in mph) or "C" (wind in km/h)
+        float temperature;
+        float feels_like;
+        float humidity;                 // percent
+        float wind_speed;
+        float wind_direction;           // degrees, where it blows from
+        short code;                     // WMO weather code
+        boolean is_day;
+        long utc_offset;                // seconds: the area's clock now
+        sequence<WeatherHour, 24> hours;    // from this hour on
+        sequence<WeatherDay, 7> days;       // today first
+        long long updated;              // ms; 0 until the first fetch
+        string<160> error;              // the last fetch's failure; "" when it worked
+    };
+
+    enum WeatherAction
+    {
+        WEATHER_ADD,                    // name, region, latitude, longitude, time_zone: a WeatherFound
+        WEATHER_REMOVE,                 // id (not the home's)
+        WEATHER_MOVE,                   // id to order (1 and on; the home's stays first)
+        WEATHER_SEARCH                  // text: places called that; the answer is WeatherSearch
+    };
+
+    // A client adding, removing or moving an area, or searching for one. An event; the outcome is
+    // the Weather and WeatherSearch topics.
+    struct WeatherCommand
+    {
+        string<64> client;
+        WeatherAction action;
+        string<16> id;
+        string<64> name;
+        string<64> region;
+        double latitude;
+        double longitude;
+        string<48> time_zone;
+        long order;
+        string<64> text;
+    };
+
+    // A place a search found.
+    struct WeatherFound
+    {
+        string<64> name;
+        string<64> region;              // "State, Country", or the country alone
+        double latitude;
+        double longitude;
+        string<48> time_zone;
+    };
+
+    // A client's last search and what it found (the hub searches, so clients reach nothing outside).
+    struct WeatherSearch
+    {
+        @key string<64> client;
+        string<64> text;
+        sequence<WeatherFound, 8> results;
+        boolean busy;                   // asked; no answer yet
+        string<160> error;
+        long long updated;              // ms, when it was answered
     };
 
     // The estimated draw whenever it changes (a light turned on, dimmed, recoloured, lost power).

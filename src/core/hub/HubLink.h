@@ -59,6 +59,16 @@ class HubLink : public QObject
     //               todayKwh, monthKwh }] most used this month first,
     //   months: [{ month ("2026-12"), kwh }] the last 12, oldest first, this month last }.
     Q_PROPERTY(QVariantMap energy READ energy NOTIFY energyChanged)
+    // The weather of the home's place ("home", first) and the areas added, in order:
+    // { id, name, region, isHome, unit ("F": °F and mph; "C": °C and km/h), temperature, feelsLike,
+    //   humidity, windSpeed, windDirection, code (WMO), isDay, utcOffset (seconds, the area's clock),
+    //   hours: [{ time, temperature, code, precipChance }] from this hour on,
+    //   days: [{ date, high, low, code, precipChance, sunrise, sunset }] today first,
+    //   updated, error }. Times in ms; updated 0 until the hub has fetched it.
+    Q_PROPERTY(QVariantList weather READ weather NOTIFY weatherChanged)
+    // This app's last place search, answered by the hub:
+    // { text, results: [{ name, region, latitude, longitude, timeZone }], error, busy }.
+    Q_PROPERTY(QVariantMap weatherSearch READ weatherSearch NOTIFY weatherSearchChanged)
 
 public:
     static inline const int kDefaultDomain = 157;
@@ -118,6 +128,14 @@ public:
 
     QVariantList tvs() const;
     QVariantMap energy() const;
+    QVariantList weather() const;
+    QVariantMap weatherSearch() const;
+    // Weather areas, through the hub: search for places by name (busy until the hub answers), add
+    // one of the results, remove one (not the home's), or move one to `order` (1 and on).
+    Q_INVOKABLE void weatherSearchFor(const QString &text);
+    Q_INVOKABLE void weatherAdd(const QVariantMap &found);
+    Q_INVOKABLE void weatherRemove(const QString &id);
+    Q_INVOKABLE void weatherMove(const QString &id, int order);
     // Ask a TV for something; what it does shows in `tvs`. Keys: up, down, left, right, select,
     // back, home, menu, volumeUp, volumeDown, mute, play, pause, stop, rewind, forward, channelUp,
     // channelDown, info, source. Inputs: HDMI (the next HDMI, pressed again). @return false if the hub isn't connected
@@ -159,6 +177,8 @@ signals:
     void thermostatsChanged();
     void tvsChanged();
     void energyChanged();
+    void weatherChanged();
+    void weatherSearchChanged();
 
 private:
     void reopen();
@@ -168,6 +188,7 @@ private:
     bool sendThermostat(const QString &id, hub::ThermostatAction action, double target, double low, double high,
                         hub::ThermostatMode mode, bool eco);
     bool sendTv(const QString &id, hub::TvAction action, bool on, const QString &text);
+    static std::string clientName();
 
     bool m_persistent;
     QString m_qosFile;
@@ -190,6 +211,10 @@ private:
     QHash<QString, hub::ThermostatRecord> m_thermostats;
     QHash<QString, hub::TvRecord> m_tvs;
     std::optional<hub::EnergyRecord> m_energy;
+    QHash<QString, hub::WeatherRecord> m_weather;
+    std::optional<hub::WeatherSearchRecord> m_weatherSearch;   // this app's
+    QString m_searchText;   // asked; busy until the hub's answer to it comes
+    bool m_searchBusy = false;
     hub::PlaceRecord m_place;
 };
 

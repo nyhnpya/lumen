@@ -77,6 +77,12 @@ bool Bus::sendTv(const std::string &, const std::string &, TvAction, bool, const
     return false;
 }
 
+bool Bus::sendWeather(const std::string &, WeatherAction, const std::string &, const WeatherFoundRecord &, int32_t,
+                      const std::string &)
+{
+    return false;
+}
+
 bool Bus::sendAv(const std::string &, const std::string &, AvAction, bool, int32_t, const std::string &)
 {
     return false;

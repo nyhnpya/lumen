@@ -36,7 +36,7 @@ Flickable {
             Layout.fillWidth: true
             spacing: 4
             Text {
-                text: "NEST · THROUGH LUMEN HUB"
+                text: "INDOOR AND OUTDOOR · THROUGH LUMEN HUB"
                 color: Theme.muted
                 font.family: Theme.fontBody
                 font.pixelSize: Theme.sizeEyebrow
@@ -51,6 +51,8 @@ Flickable {
                 font.letterSpacing: -0.8
             }
         }
+
+        Heading { text: "INDOOR" }
 
         Panel {
             Layout.fillWidth: true
@@ -258,5 +260,20 @@ Flickable {
                 }
             }
         }
+    
+        Heading { text: "OUTDOOR" }
+        // The weather where the house is, and any other areas added; swipe between them.
+        WeatherCard {
+            Layout.fillWidth: true
+            narrow: view.narrow
+        }
+    }
+
+    component Heading: Text {
+        color: Theme.muted
+        font.family: Theme.fontBody
+        font.pixelSize: Theme.sizeEyebrow
+        font.weight: Font.Medium
+        font.letterSpacing: 1.4
     }
 }

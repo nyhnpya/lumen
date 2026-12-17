@@ -26,6 +26,8 @@ qt_add_qml_module(lumen
         qml/DashboardView.qml
         qml/EnergyView.qml
         qml/MoreView.qml
+        qml/WeatherCard.qml
+        qml/WeatherAddPopup.qml
         qml/Panel.qml
         qml/Pill.qml
         qml/SignalBars.qml

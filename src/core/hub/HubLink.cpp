@@ -106,6 +106,9 @@ void HubLink::reopen()
     m_thermostats.clear();
     m_tvs.clear();
     m_energy.reset();
+    m_weather.clear();
+    m_weatherSearch.reset();
+    m_searchBusy = false;
     m_place = {};
     m_present = false;
     m_keepsScenes = false;
@@ -131,6 +134,8 @@ void HubLink::reopen()
     emit thermostatsChanged();
     emit tvsChanged();
     emit energyChanged();
+    emit weatherChanged();
+    emit weatherSearchChanged();
 }
 
 void HubLink::drain()
@@ -213,6 +218,24 @@ void HubLink::drain()
     if (energy)
         m_energy = u.energy.back();
 
+    const bool weather = !u.weather.empty() || !u.goneWeather.empty();
+    for (const hub::WeatherRecord &w : u.weather)
+        m_weather.insert(text(w.id), w);
+    for (const std::string &id : u.goneWeather)
+        m_weather.remove(text(id));
+
+    bool searched = false;
+    const std::string me = clientName();
+    for (const hub::WeatherSearchRecord &s : u.weatherSearches) {
+        if (s.client != me)
+            continue;
+        m_weatherSearch = s;
+        // The answer to what was asked last ends the wait; an older one's doesn't.
+        if (!s.busy && text(s.text) == m_searchText.trimmed())
+            m_searchBusy = false;
+        searched = true;
+    }
+
     const bool present = m_bus.hubPresent();
     const bool keepsScenes = m_bus.hubKeepsScenes();
     const bool statusMoved = present != m_present || keepsScenes != m_keepsScenes || !u.devices.empty() || !gone.isEmpty();
@@ -236,6 +259,10 @@ void HubLink::drain()
         emit tvsChanged();
     if (energy)
         emit energyChanged();
+    if (weather)
+        emit weatherChanged();
+    if (searched)
+        emit weatherSearchChanged();
 }
 
 const hub::RoomRecord *HubLink::room(const QString &id) const
@@ -546,10 +573,118 @@ QVariantMap HubLink::energy() const
     };
 }
 
+std::string HubLink::clientName()
+{
+    return ("Lumen on " + QSysInfo::machineHostName()).toStdString();
+}
+
+QVariantList HubLink::weather() const
+{
+    QList<const hub::WeatherRecord *> list;
+    for (const hub::WeatherRecord &w : m_weather)
+        list << &w;
+    std::sort(list.begin(), list.end(), [](const hub::WeatherRecord *a, const hub::WeatherRecord *b) {
+        return a->isHome != b->isHome ? a->isHome : a->order < b->order;
+    });
+    QVariantList out;
+    for (const hub::WeatherRecord *w : list) {
+        QVariantList hours;
+        for (const hub::WeatherHourRecord &h : w->hours) {
+            hours << QVariantMap{ { QStringLiteral("time"), qint64(h.time) },
+                                  { QStringLiteral("temperature"), h.temperature },
+                                  { QStringLiteral("code"), h.code },
+                                  { QStringLiteral("precipChance"), h.precipChance } };
+        }
+        QVariantList days;
+        for (const hub::WeatherDayRecord &d : w->days) {
+            days << QVariantMap{ { QStringLiteral("date"), qint64(d.date) },
+                                 { QStringLiteral("high"), d.high },
+                                 { QStringLiteral("low"), d.low },
+                                 { QStringLiteral("code"), d.code },
+                                 { QStringLiteral("precipChance"), d.precipChance },
+                                 { QStringLiteral("sunrise"), qint64(d.sunrise) },
+                                 { QStringLiteral("sunset"), qint64(d.sunset) } };
+        }
+        out << QVariantMap{
+            { QStringLiteral("id"), text(w->id) },
+            { QStringLiteral("name"), text(w->name) },
+            { QStringLiteral("region"), text(w->region) },
+            { QStringLiteral("isHome"), w->isHome },
+            { QStringLiteral("unit"), text(w->unit) },
+            { QStringLiteral("temperature"), w->temperature },
+            { QStringLiteral("feelsLike"), w->feelsLike },
+            { QStringLiteral("humidity"), w->humidity },
+            { QStringLiteral("windSpeed"), w->windSpeed },
+            { QStringLiteral("windDirection"), w->windDirection },
+            { QStringLiteral("code"), w->code },
+            { QStringLiteral("isDay"), w->isDay },
+            { QStringLiteral("utcOffset"), w->utcOffset },
+            { QStringLiteral("hours"), hours },
+            { QStringLiteral("days"), days },
+            { QStringLiteral("updated"), qint64(w->updated) },
+            { QStringLiteral("error"), text(w->error) },
+        };
+    }
+    return out;
+}
+
+QVariantMap HubLink::weatherSearch() const
+{
+    QVariantList results;
+    if (m_weatherSearch) {
+        for (const hub::WeatherFoundRecord &f : m_weatherSearch->results) {
+            results << QVariantMap{ { QStringLiteral("name"), text(f.name) },
+                                    { QStringLiteral("region"), text(f.region) },
+                                    { QStringLiteral("latitude"), f.latitude },
+                                    { QStringLiteral("longitude"), f.longitude },
+                                    { QStringLiteral("timeZone"), text(f.timeZone) } };
+        }
+    }
+    return {
+        { QStringLiteral("text"), m_weatherSearch ? text(m_weatherSearch->text) : QString() },
+        { QStringLiteral("results"), results },
+        { QStringLiteral("error"), m_weatherSearch ? text(m_weatherSearch->error) : QString() },
+        { QStringLiteral("busy"), m_searchBusy || (m_weatherSearch && m_weatherSearch->busy) },
+    };
+}
+
+void HubLink::weatherSearchFor(const QString &query)
+{
+    m_searchText = query.trimmed();
+    m_searchBusy = m_present && !m_searchText.isEmpty()
+                   && m_bus.sendWeather(clientName(), hub::WeatherAction::Search, {}, {}, 0, m_searchText.toStdString());
+    if (m_searchText.isEmpty())
+        m_bus.sendWeather(clientName(), hub::WeatherAction::Search, {}, {}, 0, {});
+    emit weatherSearchChanged();
+}
+
+void HubLink::weatherAdd(const QVariantMap &found)
+{
+    const hub::WeatherFoundRecord place{ found.value(QStringLiteral("name")).toString().toStdString(),
+                                         found.value(QStringLiteral("region")).toString().toStdString(),
+                                         found.value(QStringLiteral("latitude")).toDouble(),
+                                         found.value(QStringLiteral("longitude")).toDouble(),
+                                         found.value(QStringLiteral("timeZone")).toString().toStdString() };
+    if (m_present)
+        m_bus.sendWeather(clientName(), hub::WeatherAction::Add, {}, place, 0, {});
+}
+
+void HubLink::weatherRemove(const QString &id)
+{
+    if (m_present)
+        m_bus.sendWeather(clientName(), hub::WeatherAction::Remove, id.toStdString(), {}, 0, {});
+}
+
+void HubLink::weatherMove(const QString &id, int order)
+{
+    if (m_present)
+        m_bus.sendWeather(clientName(), hub::WeatherAction::Move, id.toStdString(), {}, order, {});
+}
+
 bool HubLink::sendTv(const QString &id, hub::TvAction action, bool on, const QString &text)
 {
     return m_present
-           && m_bus.sendTv(("Lumen on " + QSysInfo::machineHostName()).toStdString(), id.toStdString(), action, on,
+           && m_bus.sendTv(clientName(), id.toStdString(), action, on,
                            text.toStdString());
 }
 
