@@ -62,6 +62,15 @@ Rectangle {
     function deg(v) { return Math.round(v) + "°" }
     function windWord(d) { return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((d % 360) + 360) % 360 / 45) % 8] }
 
+    // The sky of the area showing, faint, behind everything; it changes as the pages are swiped.
+    WeatherSky {
+        readonly property var area: card.areas.length > 0 ? card.areas[Math.min(pages.currentIndex, card.areas.length - 1)] : null
+        anchors.fill: parent
+        visible: area !== null
+        code: area ? area.code : 0
+        isDay: area ? area.isDay : true
+    }
+
     // Nothing from the hub yet.
     Column {
         id: empty
