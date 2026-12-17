@@ -13,7 +13,6 @@ QtObject {
     readonly property string time: Qt.formatTime(now, twelveHour ? "h:mm" : "HH:mm")
     readonly property string meridiem: twelveHour ? Qt.formatTime(now, "AP") : ""
     readonly property string date: Qt.formatDate(now, "dddd, MMMM d")
-    readonly property string shortDate: Qt.formatDate(now, "ddd d")
 
     // Fires just after the next minute begins; a new `now` sets the next interval, which restarts it.
     property Timer ticker: Timer {

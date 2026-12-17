@@ -32,7 +32,6 @@ ApplicationWindow {
     Rail {
         id: rail
         narrow: window.narrow
-        showClock: window.panel
         z: 2
         x: 0
         y: window.narrow ? window.height - height : 0

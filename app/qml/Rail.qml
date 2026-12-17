@@ -8,8 +8,6 @@ Rectangle {
 
     property int current: 0
     property bool narrow: false
-    // Wall panels: the time and day above the link, on every screen but Home (which shows it large).
-    property bool showClock: false
     // Every screen, in StackLayout order. The bar shows the top level; the rest open from More
     // (`under`), which stays lit while one of them is open.
     readonly property var sections: [
@@ -116,36 +114,8 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
-        spacing: 14
-
-        Column {
-            visible: rail.showClock && rail.current !== 0
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 1
-            Accessible.role: Accessible.StaticText
-            Accessible.name: Clock.time + (Clock.meridiem ? " " + Clock.meridiem : "") + ", " + Clock.date
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: Clock.time
-                color: Theme.text
-                font.family: Theme.fontBody
-                font.pixelSize: 16
-                font.weight: Font.DemiBold
-                font.features: { "tnum": 1 }
-            }
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: (Clock.meridiem ? Clock.meridiem + " · " : "") + Clock.shortDate
-                color: Theme.muted
-                font.family: Theme.fontBody
-                font.pixelSize: 10
-                font.letterSpacing: 0.4
-            }
-        }
-
         Row {
             id: link
-            anchors.horizontalCenter: parent.horizontalCenter
             spacing: 4
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
