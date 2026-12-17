@@ -8,23 +8,28 @@ Rectangle {
 
     property int current: 0
     property bool narrow: false
-    // Wall panel: the engineering tools (Workbench, Audit) leave the bar; Settings opens them.
-    property bool tucked: false
+    // Every screen, in StackLayout order. The bar shows the top level; the rest open from More
+    // (`under`), which stays lit while one of them is open.
     readonly property var sections: [
-        { name: "Home", icon: "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" },
-        { name: "Scenes", icon: "M12 9a4 4 0 1 0-8 0a4 4 0 1 0 8 0M20 9a4 4 0 1 0-8 0a4 4 0 1 0 8 0M16 15a4 4 0 1 0-8 0a4 4 0 1 0 8 0" },
-        { name: "Automations", icon: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0" },
-        { name: "Climate", icon: "M10 14.5V5a2 2 0 1 1 4 0v9.5a4 4 0 1 1-4 0zM12 17.5v-6" },
-        { name: "Remote", icon: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM12 7.5v.01M10 12h4M12 10v4M10 17h.01M14 17h.01" },
-        { name: "Workbench", tool: true, icon: "M4 17l5-5-5-5M12 19h8" },
-        { name: "Audit", tool: true, icon: "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4" },
-        { name: "Settings", icon: "M4 7h9M17 7h3M15 5v4M4 12h3M11 12h9M9 10v4M4 17h11M19 17h1M17 15v4" },
+        { name: "Home", icon: Theme.icons.home },
+        { name: "Lights", icon: Theme.icons.lights },
+        { name: "Climate", icon: Theme.icons.climate },
+        { name: "Media", icon: Theme.icons.media },
+        { name: "Energy", icon: Theme.icons.energy },
+        { name: "More", icon: Theme.icons.more },
+        { name: "Scenes", icon: Theme.icons.scenes, under: 5 },
+        { name: "Automations", icon: Theme.icons.automations, under: 5 },
+        { name: "Settings", icon: Theme.icons.settings, under: 5 },
+        { name: "Workbench", icon: Theme.icons.workbench, under: 5 },
+        { name: "Audit", icon: Theme.icons.audit, under: 5 },
     ]
     // The sections on the bar, each with its place in `sections` (the view it opens).
     readonly property var shown: sections.map((s, i) => Object.assign({ index: i }, s))
-                                         .filter(s => !(tucked && s.tool))
+                                         .filter(s => s.under === undefined)
+    // The bar item lit for the open screen: itself, or the one it opens from.
+    readonly property int litIndex: sections[current] && sections[current].under !== undefined
+                                    ? sections[current].under : current
 
-    // The bottom bar sits over scrolling content: solid enough that text doesn't show through.
     color: narrow ? Theme.ink : Theme.alpha(Theme.ink, 0.7)
     implicitWidth: 84
     implicitHeight: 64
@@ -63,10 +68,7 @@ Rectangle {
             delegate: AbstractButton {
                 id: item
                 required property var modelData
-                // A tucked-away tool counts as Settings, where it was opened from.
-                readonly property bool active: rail.current === modelData.index
-                                               || (modelData.name === "Settings" && rail.tucked
-                                                   && rail.sections[rail.current].tool === true)
+                readonly property bool active: rail.litIndex === modelData.index
                 width: items.itemWidth
                 height: 54
                 focusPolicy: Qt.StrongFocus

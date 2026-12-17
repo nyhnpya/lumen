@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import QtCore
 import LumenApp
 
-// Home: a greeting with whole-home totals, "What's on now", then every room as a tile.
+// Lights: the lights' totals, "What's on now", then every room as a tile.
 Flickable {
     id: view
 
@@ -34,14 +34,6 @@ Flickable {
     }
     Behavior on contentY { enabled: !view.moving && view.dragLook === null; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
 
-    // Re-evaluated once a minute so the greeting follows the time of day.
-    property date now: new Date()
-    Timer { interval: 60000; running: true; repeat: true; onTriggered: view.now = new Date() }
-    readonly property string partOfDay: {
-        const h = now.getHours()
-        return h < 5 ? "night" : h < 12 ? "morning" : h < 17 ? "afternoon" : h < 22 ? "evening" : "night"
-    }
-
     ColumnLayout {
         id: column
         width: Math.min(view.width - 2 * (view.narrow ? Theme.gutterNarrow : Theme.gutter), 1240)
@@ -59,14 +51,14 @@ Flickable {
                 Layout.alignment: Qt.AlignBottom
                 spacing: 4
                 Text {
-                    text: (Qt.formatDate(view.now, "dddd") + " " + view.partOfDay).toUpperCase()
+                    text: (App.manager.viaHub ? "EVERY ROOM · THROUGH LUMEN HUB" : "EVERY ROOM · ON THE LOCAL NETWORK")
                     color: Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeEyebrow
                     font.letterSpacing: 1.4
                 }
                 Text {
-                    text: view.partOfDay === "night" ? "Good night." : "Good " + view.partOfDay + "."
+                    text: "Lights"
                     color: Theme.text
                     font.family: Theme.fontDisplay
                     font.pixelSize: view.narrow ? 32 : Theme.sizeH1

@@ -9,10 +9,6 @@ Flickable {
     id: view
 
     property bool narrow: false
-    // Wall panel: Workbench and Audit aren't on the bar; they open from here.
-    property bool panel: false
-
-    signal openSection(int index)
 
     contentWidth: width
     contentHeight: column.implicitHeight + topMargin + bottomMargin
@@ -73,57 +69,6 @@ Flickable {
                 text: "Restore defaults"
                 enabled: view.fields.some(f => view.current(f.key) !== f.defaultValue)
                 onClicked: App.config.resetAll()
-            }
-        }
-
-        // Wall panel: the engineering tools, one tap down from Engineering so they stay out of the way.
-        ColumnLayout {
-            Layout.fillWidth: true
-            visible: view.panel
-            spacing: 10
-
-            Text {
-                text: "Engineering"
-                color: Theme.text
-                font.family: Theme.fontDisplay
-                font.pixelSize: Theme.sizeH2
-                font.weight: Font.DemiBold
-            }
-            Panel {
-                Layout.fillWidth: true
-                ColumnLayout {
-                    width: parent.width
-                    spacing: 14
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 16
-                        Text {
-                            Layout.fillWidth: true
-                            wrapMode: Text.Wrap
-                            text: "Tools for looking into the lights and the network. They're kept off this panel's bar."
-                            color: Theme.muted
-                            font.family: Theme.fontBody
-                            font.pixelSize: Theme.sizeSmall
-                        }
-                        LumenButton {
-                            id: showTools
-                            checkable: true
-                            text: checked ? "Hide" : "Show"
-                        }
-                    }
-                    RowLayout {
-                        visible: showTools.checked
-                        spacing: 10
-                        LumenButton {
-                            text: "Workbench"
-                            onClicked: view.openSection(5)
-                        }
-                        LumenButton {
-                            text: "Audit"
-                            onClicked: view.openSection(6)
-                        }
-                    }
-                }
             }
         }
 

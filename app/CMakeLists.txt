@@ -23,6 +23,9 @@ qt_add_qml_module(lumen
         qml/LumenCombo.qml
         qml/LumenField.qml
         qml/PanelKeyboard.qml
+        qml/DashboardView.qml
+        qml/EnergyView.qml
+        qml/MoreView.qml
         qml/Panel.qml
         qml/Pill.qml
         qml/SignalBars.qml

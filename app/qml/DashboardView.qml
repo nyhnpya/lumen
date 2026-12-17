@@ -1,0 +1,265 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import LumenApp
+
+// Home: the whole house at a glance. One tile per system (Lights, Climate, Media, Energy), each
+// opening that system's screen, and the scenes to run with one tap.
+Flickable {
+    id: view
+
+    property bool narrow: false
+    signal openSection(int index)
+
+    contentWidth: width
+    contentHeight: column.implicitHeight + topMargin + bottomMargin
+    topMargin: narrow ? 20 : 28
+    bottomMargin: narrow ? 110 : 80
+    boundsBehavior: Flickable.StopAtBounds
+    ScrollBar.vertical: ScrollBar {}
+
+    // Re-evaluated once a minute so the greeting follows the time of day.
+    property date now: new Date()
+    Timer { interval: 60000; running: true; repeat: true; onTriggered: view.now = new Date() }
+    readonly property string partOfDay: {
+        const h = now.getHours()
+        return h < 5 ? "night" : h < 12 ? "morning" : h < 17 ? "afternoon" : h < 22 ? "evening" : "night"
+    }
+
+    // What each tile says, from what the hub and the lights last reported.
+    readonly property var thermostat: App.hub.thermostats.length > 0 ? App.hub.thermostats[0] : null
+    readonly property var tv: App.hub.tvs.find(t => t.kind !== "appletv") || null
+    readonly property var appleTv: App.hub.tvs.find(t => t.kind === "appletv") || null
+    readonly property var receiver: App.hub.receivers.length > 0 ? App.hub.receivers[0] : null
+    readonly property var energy: App.hub.energy || ({})
+
+    function degrees(t, c) { return (t.scale === "F" ? Math.round(c * 9 / 5 + 32) : Math.round(c * 2) / 2) + "°" }
+    function appName(t) {
+        const a = (t.apps || []).find(x => x.id === t.app)
+        return a ? a.name : ""
+    }
+    function kwh(v) { return v >= 100 ? Math.round(v) : v >= 10 ? v.toFixed(1) : v.toFixed(2) }
+
+    ColumnLayout {
+        id: column
+        width: Math.min(view.width - 2 * (view.narrow ? Theme.gutterNarrow : Theme.gutter), 1240)
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: 28
+
+        Column {
+            Layout.fillWidth: true
+            spacing: 4
+            Text {
+                text: (Qt.formatDate(view.now, "dddd") + " " + view.partOfDay).toUpperCase()
+                color: Theme.muted
+                font.family: Theme.fontBody
+                font.pixelSize: Theme.sizeEyebrow
+                font.letterSpacing: 1.4
+            }
+            Text {
+                text: view.partOfDay === "night" ? "Good night." : "Good " + view.partOfDay + "."
+                color: Theme.text
+                font.family: Theme.fontDisplay
+                font.pixelSize: view.narrow ? 32 : Theme.sizeH1
+                font.weight: Font.DemiBold
+                font.letterSpacing: -0.8
+            }
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: view.narrow ? 2 : 4
+            columnSpacing: 12
+            rowSpacing: 12
+
+            SystemTile {
+                title: "Lights"
+                glyph: Theme.icons.lights
+                section: 1
+                value: App.rooms.onCount + " on"
+                detail: App.rooms.onCount === 0 ? "All " + App.rooms.deviceCount + " off"
+                      : App.rooms.litRoomCount + (App.rooms.litRoomCount === 1 ? " room lit" : " rooms lit")
+                warning: App.rooms.notRespondingCount > 0 ? App.rooms.notRespondingCount + " not responding" : ""
+                glow: App.rooms.litColors.length > 0 ? App.rooms.litColors[0] : "transparent"
+            }
+            SystemTile {
+                readonly property var t: view.thermostat
+                title: "Climate"
+                glyph: Theme.icons.climate
+                section: 2
+                value: t && t.online ? view.degrees(t, t.temperature) : "—"
+                detail: !t ? "No thermostat yet"
+                      : !t.online ? t.name + " is offline"
+                      : t.heating ? "Heating to " + view.degrees(t, t.mode === "heat-cool" ? t.targetLow : t.target)
+                      : t.cooling ? "Cooling to " + view.degrees(t, t.mode === "heat-cool" ? t.targetHigh : t.target)
+                      : t.mode === "off" ? "Off"
+                      : t.eco ? "Eco"
+                      : t.mode === "heat-cool" ? view.degrees(t, t.targetLow) + "–" + view.degrees(t, t.targetHigh)
+                      : "Set to " + view.degrees(t, t.target)
+                glow: t && t.heating ? "#ff8a4c" : t && t.cooling ? "#6ab8ff" : "transparent"
+            }
+            SystemTile {
+                readonly property bool tvOn: view.tv !== null && view.tv.power === "on"
+                readonly property bool appleOn: view.appleTv !== null && view.appleTv.power === "on"
+                readonly property bool receiverOn: view.receiver !== null && view.receiver.power
+                title: "Media"
+                glyph: Theme.icons.media
+                section: 3
+                value: tvOn || appleOn || receiverOn ? "On" : "Off"
+                detail: tvOn ? (view.appName(view.tv) || view.tv.name)
+                      : appleOn ? view.appleTv.name
+                      : receiverOn ? view.receiver.name + " · " + view.receiver.input
+                      : view.tv || view.receiver ? "Everything's off" : "Nothing connected yet"
+                glow: tvOn || appleOn || receiverOn ? "#e76624" : "transparent"
+            }
+            SystemTile {
+                readonly property bool has: view.energy.watts !== undefined
+                title: "Energy"
+                glyph: Theme.icons.energy
+                section: 4
+                value: has ? Math.round(view.energy.watts) + " W" : "—"
+                detail: has ? view.kwh(view.energy.todayKwh) + " kWh today" : "Waiting for the hub"
+                glow: "transparent"
+            }
+        }
+
+        // Scenes: one tap each. The full list, and making them, is in More › Scenes.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: App.scenes.count > 0
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: "SCENES"
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.weight: Font.Medium
+                    font.letterSpacing: 1.4
+                }
+                LumenButton {
+                    kind: "ghost"
+                    text: "All scenes"
+                    onClicked: view.openSection(6)
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 10
+                Repeater {
+                    model: App.scenes
+                    delegate: LumenButton {
+                        required property string sceneId
+                        required property string name
+                        required property var colors
+                        readonly property bool applying: App.scenes.applying === sceneId
+                        implicitHeight: 48
+                        leftPadding: 18
+                        rightPadding: 20
+                        text: applying ? name + " · " + App.scenes.applyDone + "/" + App.scenes.applyTotal : name
+                        enabled: App.scenes.applying === "" || applying
+                        onClicked: App.scenes.apply(sceneId)
+                        Accessible.name: "Run scene " + name
+                    }
+                }
+            }
+        }
+    }
+
+    // A system at a glance: its name, the one number that matters, a line under it. Tap to open.
+    component SystemTile: AbstractButton {
+        id: tile
+
+        property string title
+        property string glyph
+        property int section
+        property string value
+        property string detail
+        property string warning
+        property color glow: "transparent"
+
+        Layout.fillWidth: true
+        Layout.preferredHeight: view.narrow ? 150 : 168
+        focusPolicy: Qt.StrongFocus
+        Accessible.name: title + ": " + value + ", " + detail
+        onClicked: view.openSection(section)
+
+        background: Rectangle {
+            radius: Theme.radiusLg
+            color: tile.down ? Theme.raised : Theme.alpha(Theme.surface, 0.92)
+            border.color: tile.hovered ? Theme.lineStrong : Theme.line
+            clip: true
+            // The system's own light: the brightest lamp, the furnace, the TV.
+            Rectangle {
+                visible: tile.glow.a > 0
+                width: parent.width * 1.2
+                height: width
+                radius: width / 2
+                x: -width * 0.35
+                y: -height * 0.55
+                opacity: 0.16
+                gradient: Gradient {
+                    GradientStop { position: 0; color: tile.glow }
+                    GradientStop { position: 1; color: "transparent" }
+                }
+            }
+            FocusRing { target: tile; radius: Theme.radiusLg }
+        }
+
+        contentItem: Item {
+            Row {
+                spacing: 8
+                Icon {
+                    size: 18
+                    path: tile.glyph
+                    color: Theme.muted
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: tile.title.toUpperCase()
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.weight: Font.Medium
+                    font.letterSpacing: 1.4
+                }
+            }
+            Column {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                spacing: 2
+                Text {
+                    text: tile.value
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: 34
+                    font.weight: Font.DemiBold
+                    font.features: { "tnum": 1 }
+                }
+                Text {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    text: tile.detail
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                }
+                Text {
+                    visible: tile.warning !== ""
+                    width: parent.width
+                    elide: Text.ElideRight
+                    text: tile.warning
+                    color: Theme.crit
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeMeta
+                }
+            }
+        }
+        padding: 18
+    }
+}

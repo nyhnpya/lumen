@@ -71,7 +71,7 @@ int main(int argc, char *argv[])
     QCommandLineOption scan(QStringLiteral("scan"), QStringLiteral("Extra unicast target: host[:port[-port]]."),
                             QStringLiteral("target"));
     QCommandLineOption noBroadcast(QStringLiteral("no-broadcast"), QStringLiteral("Only probe --scan targets."));
-    QCommandLineOption section(QStringLiteral("section"), QStringLiteral("Start in section n (0 Home … 7 Settings)."),
+    QCommandLineOption section(QStringLiteral("section"), QStringLiteral("Start in section n (0 Home, 1 Lights, 2 Climate, 3 Media, 4 Energy, 5 More, 6 Scenes … 10 Audit)."),
                                QStringLiteral("n"), QStringLiteral("0"));
     QCommandLineOption screenshot(QStringLiteral("screenshot"),
                                   QStringLiteral("Development: save the window to this PNG after 4 s, then quit."),
@@ -82,7 +82,7 @@ int main(int argc, char *argv[])
     QCommandLineOption size(QStringLiteral("size"), QStringLiteral("Window size, WxH."), QStringLiteral("WxH"));
     QCommandLineOption fullScreen(QStringLiteral("fullscreen"), QStringLiteral("Fill the screen, as a wall panel does."));
     QCommandLineOption panel(QStringLiteral("panel"), QStringLiteral("Wall panel: full screen, an on-screen keyboard, "
-                                                                     "and Workbench and Audit inside Settings."));
+                                                                     "and the engineering tools folded away in More."));
     QCommandLineOption sandbox(QStringLiteral("sandbox"), QStringLiteral("Development: keep settings and data apart from the real ones."));
     QCommandLineOption scheduleEditor(QStringLiteral("schedule-editor"), QStringLiteral("Development: open the schedule editor with a sample."));
     parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size, fullScreen, panel, sandbox, scheduleEditor });

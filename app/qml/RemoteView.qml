@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import LumenApp
 
-// Remote: the TV (a Samsung) and the AV receiver (a Denon AVR) Lumen Hub keeps connections to. The
+// Media: the TVs (a Samsung, an Apple TV) and the AV receiver (a Denon AVR) Lumen Hub keeps connections to. The
 // TV: power, pairing, its apps, a d-pad, playback, volume and inputs. The receiver: power, volume,
 // mute, the input and the sound mode. What shows is what each last reported, whoever changed it
 // (their own remotes too); a button asks the hub, over DDS, and the answer redraws it. The hub's
@@ -44,14 +44,14 @@ Flickable {
             Layout.fillWidth: true
             spacing: 4
             Text {
-                text: "TV AND RECEIVER · THROUGH LUMEN HUB"
+                text: "TV, APPLE TV AND RECEIVER · THROUGH LUMEN HUB"
                 color: Theme.muted
                 font.family: Theme.fontBody
                 font.pixelSize: Theme.sizeEyebrow
                 font.letterSpacing: 1.4
             }
             Text {
-                text: "Remote"
+                text: "Media"
                 color: Theme.text
                 font.family: Theme.fontDisplay
                 font.pixelSize: view.narrow ? 32 : Theme.sizeH1
