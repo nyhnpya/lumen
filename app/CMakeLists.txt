@@ -31,6 +31,7 @@ qt_add_qml_module(lumen
         qml/WeatherSky.qml
         qml/ComputersView.qml
         qml/HubQuietBanner.qml
+        qml/MissingComputersBanner.qml
         qml/Panel.qml
         qml/Pill.qml
         qml/SignalBars.qml

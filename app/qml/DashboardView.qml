@@ -71,6 +71,11 @@ Flickable {
             Layout.fillWidth: true
         }
 
+        MissingComputersBanner {
+            Layout.fillWidth: true
+            onClicked: view.openSection(11)
+        }
+
         GridLayout {
             Layout.fillWidth: true
             columns: view.narrow ? 2 : 4
