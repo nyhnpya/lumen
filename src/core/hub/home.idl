@@ -11,8 +11,9 @@
 // home_light_command, home_schedule_command and home_place_command. AV receivers: home_av_receiver
 // (published by lumen-hub, src/receiver.c) and home_av_command (from clients). Thermostats:
 // home_thermostat (src/nest.c) and home_thermostat_command. TVs: home_tv (src/tv.c, a Samsung, and
-// src/appletv.c, an Apple TV) and home_tv_command. DeviceSpec, PowerModel,
-// PowerSample and EnergyHour are next.
+// src/appletv.c, an Apple TV) and home_tv_command. Energy: home_energy (src/energy.c), the one
+// topic that isn't PERSISTENT: it's TRANSIENT_LOCAL, the latest sample only, republished as it
+// changes. DeviceSpec, PowerModel, PowerSample and EnergyHour are next.
 //
 // Ids: a LIFX light is "lifx-" and its serial in hex ("lifx-d073d5123456"); a LIFX group (room)
 // is "lifx-" and its UUID in hex.
@@ -467,6 +468,37 @@ module home
     };
 
     // ---- Energy ------------------------------------------------------------------------------
+
+    // A device's draw now and its use so far, estimated (see PowerModel).
+    struct EnergyUse
+    {
+        string<64> id;                  // the device's: "lifx-…", the TV's, "nest-…"
+        string<64> name;
+        string<16> kind;                // "light", "tv", "appletv", "receiver", "climate"
+        float watts;                    // now; 0 for one not seen since the hub started
+        float today_wh;                 // since the home's midnight
+        float month_wh;                 // since the start of the home's month
+    };
+
+    // A month's use.
+    struct EnergyMonth
+    {
+        string<7> month;                // "2026-12", the home's
+        float wh;
+    };
+
+    // The whole home's energy: now, today, this month, and month by month. Republished as it
+    // changes, at most every few seconds; only the latest sample is kept (TRANSIENT_LOCAL).
+    struct EnergySummary
+    {
+        @key string<16> home_id;        // "home"
+        float watts;                    // now, every device
+        float today_wh;
+        float month_wh;
+        sequence<EnergyUse, 128> devices;   // most used this month first
+        sequence<EnergyMonth, 12> months;   // the last 12, oldest first; this month last
+        long long updated;              // ms
+    };
 
     // The estimated draw whenever it changes (a light turned on, dimmed, recoloured, lost power).
     struct PowerSample

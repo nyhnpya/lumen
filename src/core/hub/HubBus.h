@@ -242,6 +242,33 @@ struct TvRecord
 // What a TV command asks for (home.idl's TvAction).
 enum class TvAction : int32_t { Power = 0, Key = 1, App = 2, Input = 3, Pair = 4, Forget = 5, Pin = 6 };
 
+// The home's energy, as the hub estimates it (home.idl's EnergySummary): now, today, this month.
+struct EnergyUseRecord
+{
+    std::string id;
+    std::string name;
+    std::string kind;        // "light", "tv", "appletv", "receiver", "climate"
+    double watts = 0;        // now
+    double todayWh = 0;
+    double monthWh = 0;
+};
+
+struct EnergyMonthRecord
+{
+    std::string month;       // "2026-12", the home's
+    double wh = 0;
+};
+
+struct EnergyRecord
+{
+    double watts = 0;
+    double todayWh = 0;
+    double monthWh = 0;
+    std::vector<EnergyUseRecord> devices;   // most used this month first
+    std::vector<EnergyMonthRecord> months;  // oldest first; this month last
+    int64_t updated = 0;
+};
+
 // What arrived since the last take(): the newest of each, and what was disposed.
 struct Updates
 {
@@ -262,13 +289,14 @@ struct Updates
     std::vector<std::string> goneThermostats;
     std::vector<TvRecord> tvs;
     std::vector<std::string> goneTvs;
+    std::vector<EnergyRecord> energy;
 
     bool empty() const
     {
         return devices.empty() && goneDevices.empty() && rooms.empty() && goneRooms.empty() && states.empty()
                && targets.empty() && places.empty() && schedules.empty() && goneSchedules.empty() && scenes.empty()
                && goneScenes.empty() && receivers.empty() && goneReceivers.empty() && thermostats.empty()
-               && goneThermostats.empty() && tvs.empty() && goneTvs.empty();
+               && goneThermostats.empty() && tvs.empty() && goneTvs.empty() && energy.empty();
     }
 };
 

@@ -172,7 +172,9 @@ Flickable {
                             width: chart.slot
                             height: chart.height
 
+                            // No bar for a month with nothing recorded (before tracking began).
                             Rectangle {
+                                visible: slot.modelData.kwh > 0
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 width: Math.min(28, chart.slot * 0.6)
                                 height: Math.max(2, slot.modelData.kwh / chart.max * chart.plotHeight)

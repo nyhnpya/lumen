@@ -105,6 +105,7 @@ void HubLink::reopen()
     m_receivers.clear();
     m_thermostats.clear();
     m_tvs.clear();
+    m_energy.reset();
     m_place = {};
     m_present = false;
     m_keepsScenes = false;
@@ -129,6 +130,7 @@ void HubLink::reopen()
     emit receiversChanged();
     emit thermostatsChanged();
     emit tvsChanged();
+    emit energyChanged();
 }
 
 void HubLink::drain()
@@ -207,6 +209,10 @@ void HubLink::drain()
     for (const std::string &id : u.goneTvs)
         m_tvs.remove(text(id));
 
+    const bool energy = !u.energy.empty();
+    if (energy)
+        m_energy = u.energy.back();
+
     const bool present = m_bus.hubPresent();
     const bool keepsScenes = m_bus.hubKeepsScenes();
     const bool statusMoved = present != m_present || keepsScenes != m_keepsScenes || !u.devices.empty() || !gone.isEmpty();
@@ -228,6 +234,8 @@ void HubLink::drain()
         emit thermostatsChanged();
     if (tvs || statusMoved)
         emit tvsChanged();
+    if (energy)
+        emit energyChanged();
 }
 
 const hub::RoomRecord *HubLink::room(const QString &id) const
@@ -505,6 +513,37 @@ QVariantList HubLink::tvs() const
         };
     }
     return out;
+}
+
+QVariantMap HubLink::energy() const
+{
+    if (!m_energy)
+        return {};
+    QVariantList devices;
+    for (const hub::EnergyUseRecord &d : m_energy->devices)
+        devices << QVariantMap{
+            { QStringLiteral("id"), text(d.id) },
+            { QStringLiteral("name"), text(d.name) },
+            { QStringLiteral("kind"), text(d.kind) },
+            { QStringLiteral("watts"), d.watts },
+            { QStringLiteral("todayKwh"), d.todayWh / 1000.0 },
+            { QStringLiteral("monthKwh"), d.monthWh / 1000.0 },
+        };
+    // The hub sends them most used first; kept so whatever arrives.
+    std::stable_sort(devices.begin(), devices.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("monthKwh")).toDouble() > b.toMap().value(QStringLiteral("monthKwh")).toDouble();
+    });
+    QVariantList months;
+    for (const hub::EnergyMonthRecord &m : m_energy->months)
+        months << QVariantMap{ { QStringLiteral("month"), text(m.month) }, { QStringLiteral("kwh"), m.wh / 1000.0 } };
+    return QVariantMap{
+        { QStringLiteral("watts"), m_energy->watts },
+        { QStringLiteral("todayKwh"), m_energy->todayWh / 1000.0 },
+        { QStringLiteral("monthKwh"), m_energy->monthWh / 1000.0 },
+        { QStringLiteral("updated"), qint64(m_energy->updated) },
+        { QStringLiteral("devices"), devices },
+        { QStringLiteral("months"), months },
+    };
 }
 
 bool HubLink::sendTv(const QString &id, hub::TvAction action, bool on, const QString &text)

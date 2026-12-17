@@ -26,6 +26,7 @@ DATABUS_TYPE_NS(home, Thermostat, id);
 DATABUS_TYPE_NS(home, ThermostatCommand);
 DATABUS_TYPE_NS(home, Tv, id);
 DATABUS_TYPE_NS(home, TvCommand);
+DATABUS_TYPE_NS(home, EnergySummary, home_id);
 
 namespace lumen::hub {
 
@@ -212,6 +213,22 @@ TvRecord toRecord(const home::Tv &s)
     return r;
 }
 
+EnergyRecord toRecord(const home::EnergySummary &s)
+{
+    EnergyRecord r;
+    r.watts = s.watts;
+    r.todayWh = s.today_wh;
+    r.monthWh = s.month_wh;
+    for (uint32_t i = 0; i < s.devices.length; ++i) {
+        const home::EnergyUse &d = s.devices.data[i];
+        r.devices.push_back({ d.id, d.name, d.kind, d.watts, d.today_wh, d.month_wh });
+    }
+    for (uint32_t i = 0; i < s.months.length; ++i)
+        r.months.push_back({ s.months.data[i].month, s.months.data[i].wh });
+    r.updated = s.updated;
+    return r;
+}
+
 home::Scene toSample(const SceneRecord &r)
 {
     home::Scene s;
@@ -286,6 +303,7 @@ struct Bus::Impl
         , thermostatCommands(databus::writer, "home_thermostat_command", databus::intent::event, where)
         , tvs(databus::observer, "home_tv", databus::intent::state, where)
         , tvCommands(databus::writer, "home_tv_command", databus::intent::event, where)
+        , energy(databus::observer, "home_energy", databus::intent::state, where)
     {
     }
 
@@ -306,6 +324,7 @@ struct Bus::Impl
     databus::topic<home::ThermostatCommand> thermostatCommands;
     databus::topic<home::Tv> tvs;
     databus::topic<home::TvCommand> tvCommands;
+    databus::topic<home::EnergySummary> energy;
     std::atomic<int32_t> hubReaders{ 0 };
     std::atomic<int32_t> sceneReaders{ 0 };
 };
@@ -359,6 +378,14 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->receivers);
     stored(m->thermostats);
     stored(m->tvs);
+    // Energy changes every few seconds, so the hub keeps only the latest (TRANSIENT_LOCAL), and
+    // nothing is persisted.
+    m->energy.guarantees.transient_local();
+    m->energy.history_depth(1);
+    m->energy.watch.on_data_available = [this] {
+        if (onActivity)
+            onActivity();
+    };
 
     // The hub is the one reader of commands: while one is matched, the hub is there.
     Impl *impl = m.get();
@@ -388,7 +415,8 @@ bool Bus::open(const Options &o, std::string *error)
                                    std::pair{ "home_thermostat", m->thermostats.join() },
                                    std::pair{ "home_thermostat_command", m->thermostatCommands.join() },
                                    std::pair{ "home_tv", m->tvs.join() },
-                                   std::pair{ "home_tv_command", m->tvCommands.join() } }) {
+                                   std::pair{ "home_tv_command", m->tvCommands.join() },
+                                   std::pair{ "home_energy", m->energy.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
             close();
@@ -482,6 +510,10 @@ Updates Bus::take()
             u.goneTvs.push_back(row.key());
         else if (row.data().id[0] != '\0')
             u.tvs.push_back(toRecord(row.data()));
+    }
+    for (const auto &row : m->energy.updates()) {
+        if (!row.is_disposed() && row.data().home_id[0] != '\0')
+            u.energy.push_back(toRecord(row.data()));
     }
     return u;
 }

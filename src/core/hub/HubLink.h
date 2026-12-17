@@ -10,6 +10,7 @@
 #include <QVariantMap>
 
 #include <atomic>
+#include <optional>
 
 namespace lumen {
 
@@ -52,6 +53,12 @@ class HubLink : public QObject
     // shows a code: tvPin), error, connected (keys and apps go through), power ("off", "standby",
     // "on"), canWake, apps: [{ id, name }], app (the id on screen, or "") }.
     Q_PROPERTY(QVariantList tvs READ tvs NOTIFY tvsChanged)
+    // The home's energy, as the hub estimates it; an empty map until the hub has sent it:
+    // { watts (now), todayKwh, monthKwh, updated (ms),
+    //   devices: [{ id, name, kind ("light", "tv", "appletv", "receiver", "climate"), watts,
+    //               todayKwh, monthKwh }] most used this month first,
+    //   months: [{ month ("2026-12"), kwh }] the last 12, oldest first, this month last }.
+    Q_PROPERTY(QVariantMap energy READ energy NOTIFY energyChanged)
 
 public:
     static inline const int kDefaultDomain = 157;
@@ -110,6 +117,7 @@ public:
     Q_INVOKABLE bool thermostatEco(const QString &id, bool eco);
 
     QVariantList tvs() const;
+    QVariantMap energy() const;
     // Ask a TV for something; what it does shows in `tvs`. Keys: up, down, left, right, select,
     // back, home, menu, volumeUp, volumeDown, mute, play, pause, stop, rewind, forward, channelUp,
     // channelDown, info, source. Inputs: HDMI (the next HDMI, pressed again). @return false if the hub isn't connected
@@ -150,6 +158,7 @@ signals:
     void receiversChanged();
     void thermostatsChanged();
     void tvsChanged();
+    void energyChanged();
 
 private:
     void reopen();
@@ -180,6 +189,7 @@ private:
     QHash<QString, hub::AvReceiverRecord> m_receivers;
     QHash<QString, hub::ThermostatRecord> m_thermostats;
     QHash<QString, hub::TvRecord> m_tvs;
+    std::optional<hub::EnergyRecord> m_energy;
     hub::PlaceRecord m_place;
 };
 
