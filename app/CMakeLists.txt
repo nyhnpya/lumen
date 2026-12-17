@@ -23,6 +23,7 @@ qt_add_qml_module(lumen
         qml/NumberField.qml
         qml/LumenCombo.qml
         qml/LumenField.qml
+        qml/TouchSelection.qml
         qml/PanelKeyboard.qml
         qml/DashboardView.qml
         qml/EnergyView.qml

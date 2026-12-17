@@ -235,6 +235,7 @@ ColumnLayout {
                 font.family: Theme.fontMono
                 font.pixelSize: 11
                 background: null
+                TouchSelection {}
                 // Keep the newest line in view as the log grows.
                 onTextChanged: Qt.callLater(() => { cursorPosition = length })
             }

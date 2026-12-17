@@ -56,6 +56,7 @@ FocusScope {
                     field.edited(v)
             }
         }
+        TouchSelection {}
         Keys.onUpPressed: field.commit(field.value + field.step)
         Keys.onDownPressed: field.commit(field.value - field.step)
         // Keep showing the stored value unless the user is mid-edit.

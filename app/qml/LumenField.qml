@@ -15,6 +15,8 @@ TextField {
     font.family: Theme.fontBody
     font.pixelSize: Theme.sizeSmall
 
+    TouchSelection {}
+
     background: Rectangle {
         radius: height / 2
         color: Theme.raised
