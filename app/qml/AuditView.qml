@@ -158,7 +158,7 @@ Flickable {
                                         onClicked: App.manager.forget(light.modelData.serial)
                                         ToolTip.visible: hovered
                                         ToolTip.delay: 600
-                                        ToolTip.text: "For a light you've removed or replaced. If it answers again, Lumen adds it back."
+                                        ToolTip.text: "For a light you've removed or replaced. If it answers again, Lumen Home adds it back."
                                         Accessible.name: "Forget " + light.modelData.label
                                     }
                                 }

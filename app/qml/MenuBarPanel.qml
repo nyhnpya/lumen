@@ -58,7 +58,7 @@ Window {
                 Layout.leftMargin: 4
                 Layout.rightMargin: 4
                 Text {
-                    text: "Lumen"
+                    text: "Lumen Home"
                     color: Theme.text
                     font.family: Theme.fontDisplay
                     font.pixelSize: 17
@@ -103,7 +103,7 @@ Window {
             RowLayout {
                 Layout.fillWidth: true
                 LumenButton {
-                    text: "Open Lumen"
+                    text: "Open Lumen Home"
                     onClicked: { panel.hide(); panel.openLumen() }
                 }
                 Item { Layout.fillWidth: true }

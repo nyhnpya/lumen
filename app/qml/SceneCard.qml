@@ -141,7 +141,7 @@ Rectangle {
                     visible: card.cloud
                     width: card.width - 32   // the card, not the Flow: that would size itself from this text
                     wrapMode: Text.Wrap
-                    text: "Change this scene in the LIFX app; Lumen picks up the change at the next sync. The fade is Lumen's own."
+                    text: "Change this scene in the LIFX app; Lumen Home picks up the change at the next sync. The fade is Lumen Home's own."
                     color: Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeSmall

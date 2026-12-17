@@ -41,7 +41,10 @@ int main(int argc, char *argv[])
         }
     }
     QGuiApplication app(argc, argv);
+    // "Lumen" is the name settings and app data are filed under (kept, so nothing moves); people see
+    // "Lumen Home", one of the Lumen system's parts beside Lumen Hub and Lumen Agent.
     QGuiApplication::setApplicationName(QStringLiteral("Lumen"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("Lumen Home"));
     QGuiApplication::setOrganizationName(QStringLiteral("Federated Designs"));
     // "0.1.0 (build 3)"; a development build is build 0.
     QGuiApplication::setApplicationVersion(QStringLiteral(LUMEN_VERSION " (build %1)").arg(LUMEN_BUILD));

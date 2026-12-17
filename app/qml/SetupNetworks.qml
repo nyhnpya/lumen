@@ -120,7 +120,7 @@ Panel {
                     width: Math.min(parent.width, 640)
                     wrapMode: Text.Wrap
                     text: "This computer will leave “" + (App.setup.currentNetwork() || "your Wi-Fi")
-                          + "” and join the light's network. Until it's back, Lumen's other lights stop responding "
+                          + "” and join the light's network. Until it's back, Lumen Home's other lights stop responding "
                           + "and internet apps pause."
                     color: Theme.warn
                     font.family: Theme.fontBody

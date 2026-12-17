@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Builds Lumen for release and wraps it, with Lumen Agent (from lumen-server), in a signed, notarized
-# installer package.
+# Builds Lumen Home for release and wraps it, with Lumen Agent (from lumen-server), in a signed,
+# notarized installer package.
 #
 #   tools/package-mac.sh [notary-profile]
 #
@@ -32,13 +32,13 @@ echo "Lumen $VERSION build $BUILD_NUMBER, signed as $APP_ID"
 export PATH=$HOME/Qt/Tools/Ninja:$PATH
 cmake -S $ROOT -B $BUILD -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$QT \
       -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_MACOS -DLUMEN_BUILD=$BUILD_NUMBER >/dev/null
-cmake --build $BUILD --target Lumen
+cmake --build $BUILD --target lumen
 
 # Copy the app, bundle Qt into it, and sign everything inside with the hardened runtime.
 STAGE=$BUILD/stage
 rm -rf $STAGE && mkdir -p $STAGE
-cp -R $BUILD/app/Lumen.app $STAGE/
-APP=$STAGE/Lumen.app
+cp -R "$BUILD/app/Lumen Home.app" $STAGE/
+APP="$STAGE/Lumen Home.app"
 $QT/bin/macdeployqt $APP -qmldir=$ROOT/app/qml
 
 # macdeployqt copies whole import trees. Lumen uses the Basic style and none of 3D, PDF, the
@@ -61,7 +61,7 @@ for p in (app / 'Contents/PlugIns/quick').glob('*.dylib'):
 def links(binary):
     out = subprocess.run(['otool', '-L', str(binary)], capture_output=True, text=True).stdout
     return set(re.findall(r'@rpath/(\w+)\.framework', out))
-roots = [app / 'Contents/MacOS/Lumen'] + [p for p in app.rglob('*.dylib') if frameworks not in p.parents]
+roots = [app / 'Contents/MacOS/Lumen Home'] + [p for p in app.rglob('*.dylib') if frameworks not in p.parents]
 needed, todo = set(), set().union(*(links(b) for b in roots))
 while todo:
     name = todo.pop()
@@ -93,9 +93,24 @@ for c in components:
 with open(sys.argv[1], 'wb') as f:
     plistlib.dump(components, f)
 EOF
-PKG=$OUT/Lumen-$VERSION-build$BUILD_NUMBER.pkg
+PKG=$OUT/Lumen-Home-$VERSION-build$BUILD_NUMBER.pkg
+# Before it: Lumen.app, as Lumen Home was called before build 17, goes, so there's one app, not two.
+APP_SCRIPTS=$BUILD/app-scripts
+rm -rf $APP_SCRIPTS && mkdir -p $APP_SCRIPTS
+cat > $APP_SCRIPTS/preinstall <<'PREINSTALL'
+#!/bin/sh
+# Lumen Home was Lumen.app until build 17: remove that one (the same bundle id) if it's there.
+OLD=/Applications/Lumen.app
+if [ -d "$OLD" ] && [ "$(defaults read "$OLD/Contents/Info" CFBundleIdentifier 2>/dev/null)" = com.federateddesigns.lumen ]; then
+    pkill -x Lumen 2>/dev/null || true
+    rm -rf "$OLD"
+fi
+exit 0
+PREINSTALL
+chmod 755 $APP_SCRIPTS/preinstall
 pkgbuild --root $STAGE --component-plist $COMPONENTS --identifier com.federateddesigns.lumen.pkg \
-         --version $VERSION.$BUILD_NUMBER --install-location /Applications $BUILD/Lumen-component.pkg
+         --version $VERSION.$BUILD_NUMBER --install-location /Applications --scripts $APP_SCRIPTS \
+         $BUILD/Lumen-component.pkg
 
 # Lumen Agent: this Mac as one of the home's computers, reported to Lumen Hub from boot on. Built
 # from the hub's repository (LUMEN_SERVER, default ../lumen-server) with cJSON linked in, and

@@ -200,7 +200,7 @@ Drawer {
                 Text {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: "Lumen remembers this light, but it hasn't answered since Lumen started"
+                    text: "Lumen Home remembers this light, but it hasn't answered since Lumen Home started"
                           + (drawer.d && drawer.d.lastSeen.getTime() ? " (last seen " + App.seen(drawer.d.lastSeen) + ")" : "")
                           + ". It's most likely switched off at the wall, and will show up again when it has power. "
                           + "Below is how it looked then."
@@ -219,7 +219,7 @@ Drawer {
                     }
                     ToolTip.visible: hovered
                     ToolTip.delay: 600
-                    ToolTip.text: "For a light you've removed or replaced. If it answers again, Lumen adds it back."
+                    ToolTip.text: "For a light you've removed or replaced. If it answers again, Lumen Home adds it back."
                 }
             }
 

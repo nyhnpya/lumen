@@ -156,7 +156,7 @@ ColumnLayout {
         Text {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "Lumen sends these details to the light, then puts this computer back on “"
+            text: "Lumen Home sends these details to the light, then puts this computer back on “"
                   + (wizard.s.homeNetwork || "your Wi-Fi") + "” and waits for the light to appear there."
                   + " The password is used once and not stored."
             color: Theme.faint

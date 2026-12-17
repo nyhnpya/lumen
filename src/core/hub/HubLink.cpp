@@ -300,7 +300,7 @@ bool HubLink::send(hub::Command command)
 {
     if (!m_present)
         return false;
-    command.client = ("Lumen on " + QSysInfo::machineHostName()).toStdString();
+    command.client = ("Lumen Home on " + QSysInfo::machineHostName()).toStdString();
     command.sentAt = QDateTime::currentMSecsSinceEpoch();
     return m_bus.send(command);
 }
@@ -421,7 +421,7 @@ QStringList HubLink::soundModes() const
 bool HubLink::sendAv(const QString &id, hub::AvAction action, bool on, int32_t value, const QString &text)
 {
     return m_present
-           && m_bus.sendAv(("Lumen on " + QSysInfo::machineHostName()).toStdString(), id.toStdString(), action, on, value,
+           && m_bus.sendAv(("Lumen Home on " + QSysInfo::machineHostName()).toStdString(), id.toStdString(), action, on, value,
                            text.toStdString());
 }
 
@@ -493,7 +493,7 @@ bool HubLink::sendThermostat(const QString &id, hub::ThermostatAction action, do
                              hub::ThermostatMode mode, bool eco)
 {
     return m_present
-           && m_bus.sendThermostat(("Lumen on " + QSysInfo::machineHostName()).toStdString(), id.toStdString(), action,
+           && m_bus.sendThermostat(("Lumen Home on " + QSysInfo::machineHostName()).toStdString(), id.toStdString(), action,
                                    float(target), float(low), float(high), mode, eco);
 }
 
@@ -588,7 +588,7 @@ QVariantMap HubLink::energy() const
 
 std::string HubLink::clientName()
 {
-    return ("Lumen on " + QSysInfo::machineHostName()).toStdString();
+    return ("Lumen Home on " + QSysInfo::machineHostName()).toStdString();
 }
 
 QVariantList HubLink::computers() const
@@ -810,19 +810,19 @@ QVariantMap HubLink::place() const
 
 bool HubLink::saveSchedule(const QVariantMap &schedule)
 {
-    return m_present && m_bus.sendSchedule(("Lumen on " + QSysInfo::machineHostName()).toStdString(), scheduleRecord(schedule), false);
+    return m_present && m_bus.sendSchedule(("Lumen Home on " + QSysInfo::machineHostName()).toStdString(), scheduleRecord(schedule), false);
 }
 
 bool HubLink::removeSchedule(const QString &id)
 {
     hub::ScheduleRecord s;
     s.id = id.toStdString();
-    return m_present && m_bus.sendSchedule(("Lumen on " + QSysInfo::machineHostName()).toStdString(), s, true);
+    return m_present && m_bus.sendSchedule(("Lumen Home on " + QSysInfo::machineHostName()).toStdString(), s, true);
 }
 
 bool HubLink::sendScene(hub::SceneAction action, const hub::SceneRecord &scene, const std::vector<std::string> &rooms)
 {
-    return keepsScenes() && m_bus.sendScene(("Lumen on " + QSysInfo::machineHostName()).toStdString(), action, scene, rooms);
+    return keepsScenes() && m_bus.sendScene(("Lumen Home on " + QSysInfo::machineHostName()).toStdString(), action, scene, rooms);
 }
 
 bool HubLink::setPlace(double latitude, double longitude, const QString &timeZone, const QString &label)
@@ -833,7 +833,7 @@ bool HubLink::setPlace(double latitude, double longitude, const QString &timeZon
     p.longitude = longitude;
     p.timeZone = timeZone.toStdString();
     p.label = label.left(64).toStdString();
-    return m_present && m_bus.sendPlace(("Lumen on " + QSysInfo::machineHostName()).toStdString(), p);
+    return m_present && m_bus.sendPlace(("Lumen Home on " + QSysInfo::machineHostName()).toStdString(), p);
 }
 
 QString HubLink::newScheduleId()

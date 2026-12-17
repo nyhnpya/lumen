@@ -57,7 +57,7 @@ Flickable {
                 }
                 // Which build this is, so a new installer can be told from the last one.
                 Text {
-                    text: "Lumen " + Qt.application.version
+                    text: "Lumen Home " + Qt.application.version
                     color: Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeSmall
@@ -103,7 +103,7 @@ Flickable {
                         Text {
                             width: parent.width
                             wrapMode: Text.Wrap
-                            text: "Lumen is always in the menu bar. Turn this off to keep it out of the Dock and the app "
+                            text: "Lumen Home is always in the menu bar. Turn this off to keep it out of the Dock and the app "
                                   + "switcher, and open this window from the menu bar instead."
                             color: Theme.muted
                             font.family: Theme.fontBody
@@ -154,9 +154,9 @@ Flickable {
                             Text {
                                 width: parent.width
                                 wrapMode: Text.Wrap
-                                text: "When the hub is on the network, Lumen shows your lights as the hub reports them "
+                                text: "When the hub is on the network, Lumen Home shows your lights as the hub reports them "
                                       + "and sends it your changes, so the hub is the one driving the lights. When it "
-                                      + "isn't, Lumen talks to the lights directly."
+                                      + "isn't, Lumen Home talks to the lights directly."
                                 color: Theme.muted
                                 font.family: Theme.fontBody
                                 font.pixelSize: Theme.sizeSmall
@@ -175,10 +175,10 @@ Flickable {
                         wrapMode: Text.Wrap
                         visible: App.hub.enabled
                         text: App.hub.status === "connected"
-                              ? (App.manager.viaHub ? "Connected. Lumen is going through the hub (" + App.hub.deviceCount + " lights)."
+                              ? (App.manager.viaHub ? "Connected. Lumen Home is going through the hub (" + App.hub.deviceCount + " lights)."
                                                     : "Connected. Waiting for the hub's lights…")
                               : App.hub.status === "error" ? "Can't join the hub's domain: " + App.hub.error
-                              : "Looking for the hub on domain " + App.hub.domain + "… Lumen talks to the lights directly meanwhile."
+                              : "Looking for the hub on domain " + App.hub.domain + "… Lumen Home talks to the lights directly meanwhile."
                         color: App.hub.status === "connected" ? Theme.ok : App.hub.status === "error" ? Theme.crit : Theme.muted
                         font.family: Theme.fontBody
                         font.pixelSize: Theme.sizeSmall
@@ -230,7 +230,7 @@ Flickable {
                         Layout.fillWidth: true
                         visible: App.hub.enabled
                         wrapMode: Text.Wrap
-                        text: "Lumen finds a wired hub by itself. If the hub is on Wi-Fi, give its address here."
+                        text: "Lumen Home finds a wired hub by itself. If the hub is on Wi-Fi, give its address here."
                         color: Theme.faint
                         font.family: Theme.fontBody
                         font.pixelSize: Theme.sizeMeta
@@ -261,11 +261,11 @@ Flickable {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         text: App.cloud.hasToken
-                              ? "Signed in. Lumen reads your LIFX app scenes and which lights your account knows, "
+                              ? "Signed in. Lumen Home reads your LIFX app scenes and which lights your account knows, "
                                 + "and signs in by itself every time it starts."
                               : "Connect your LIFX account to see the scenes you made in the LIFX app. LIFX only lets apps "
                                 + "in with a personal access token: open cloud.lifx.com, log in, generate a token "
-                                + "named Lumen, copy it, and paste it here. It's kept in your Keychain."
+                                + "named Lumen Home, copy it, and paste it here. It's kept in your Keychain."
                         color: Theme.muted
                         font.family: Theme.fontBody
                         font.pixelSize: Theme.sizeSmall
@@ -366,7 +366,7 @@ Flickable {
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: "Lumen reads the gateway's Device List page to show which network each light is on. The "
+                        text: "Lumen Home reads the gateway's Device List page to show which network each light is on. The "
                               + "gateway can't see past its own Ethernet ports, so name each port after what's plugged "
                               + "into it, e.g. your Deco's network."
                         color: Theme.muted

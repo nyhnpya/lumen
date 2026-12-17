@@ -14,7 +14,7 @@ ApplicationWindow {
     minimumWidth: 360
     minimumHeight: 480
     visible: true
-    title: "Lumen"
+    title: "Lumen Home"
     color: Theme.ink
     font.family: Theme.fontBody
 
@@ -197,7 +197,7 @@ ApplicationWindow {
         visible: true
         icon.source: "qrc:/lumen/menubar.png"
         icon.mask: true   // a template image, tinted by macOS for light and dark menu bars
-        tooltip: "Lumen"
+        tooltip: "Lumen Home"
         onActivated: {
             window.trayClickedAt = Date.now()
             menuPanel.toggleUnder(tray.geometry)

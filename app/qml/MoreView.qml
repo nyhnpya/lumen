@@ -70,7 +70,7 @@ Flickable {
                 section: 8
                 glyph: Theme.icons.settings
                 title: "Settings"
-                detail: "Lumen " + Qt.application.version
+                detail: "Lumen Home " + Qt.application.version
             }
         }
 

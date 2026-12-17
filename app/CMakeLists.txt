@@ -93,7 +93,9 @@ set(LUMEN_BUILD 0 CACHE STRING "Release build number (tools/build_number.macos)"
 target_compile_definitions(lumen PRIVATE LUMEN_VERSION="${PROJECT_VERSION}" LUMEN_BUILD=${LUMEN_BUILD})
 
 set_target_properties(lumen PROPERTIES
-    OUTPUT_NAME Lumen
+    # "Lumen Home" (Lumen Home.app) on the Mac, lumen-home elsewhere. The bundle id and the
+    # application name Qt files settings under stay com.federateddesigns.lumen and "Lumen".
+    OUTPUT_NAME "$<IF:$<PLATFORM_ID:Darwin>,Lumen Home,lumen-home>"
     MACOSX_BUNDLE TRUE
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in
     MACOSX_BUNDLE_GUI_IDENTIFIER com.federateddesigns.lumen
