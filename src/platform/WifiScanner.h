@@ -15,7 +15,8 @@ class DeviceManager;
 // Finds LIFX lights that aren't on any network yet. A new or reset LIFX light broadcasts its own
 // Wi-Fi network (a "setup network") named after its product and the end of its MAC address; this
 // scans for those. Scanning is per platform: macOS uses CoreWLAN and needs Location permission to
-// see network names; iOS doesn't let apps scan at all; others are not supported yet.
+// see network names; Linux asks NetworkManager; iOS doesn't let apps scan at all; others are not
+// supported yet.
 class WifiScanner : public QObject
 {
     Q_OBJECT

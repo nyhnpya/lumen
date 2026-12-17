@@ -17,6 +17,10 @@ if(APPLE AND NOT IOS)
                                           HomeLocation_mac.mm)
     target_link_libraries(lumen_platform PRIVATE "-framework CoreWLAN" "-framework Foundation" "-framework Security" "-framework AppKit"
                                                  "-framework CoreLocation")
+elseif(LINUX AND NOT ANDROID)
+    # Wi-Fi scanning through NetworkManager; the rest isn't done for Linux yet.
+    target_sources(lumen_platform PRIVATE WifiScanner_linux.cpp WifiLink_none.cpp SecretStore_none.cpp Dock_none.cpp
+                                          HomeLocation_none.cpp)
 else()
     target_sources(lumen_platform PRIVATE WifiScanner_none.cpp WifiLink_none.cpp SecretStore_none.cpp Dock_none.cpp
                                           HomeLocation_none.cpp)

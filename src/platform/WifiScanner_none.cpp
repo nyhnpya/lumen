@@ -2,7 +2,7 @@
 
 namespace lumen {
 
-// Windows (WLAN API), Linux (NetworkManager) and Android (WifiManager) can scan and are still to do.
+// Windows (WLAN API) and Android (WifiManager) can scan and are still to do.
 // iOS doesn't let apps scan for Wi-Fi networks at all.
 
 bool WifiScanner::platformSupported()

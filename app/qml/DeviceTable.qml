@@ -13,14 +13,14 @@ Panel {
 
     readonly property var columns: [
         { title: "Label", width: 0 },        // takes the rest
+        { title: "Signal", width: 112 },     // next to the label, so it shows when the table scrolls sideways
         { title: "Room", width: 100 },
         { title: "Product", width: 130 },
         { title: "FW", width: 54 },
         { title: "Network", width: 150 },
         { title: "Cloud", width: 80 },
-        { title: "Signal", width: 92 },
     ]
-    readonly property int fixedWidth: 606            // all but Label
+    readonly property int fixedWidth: 626            // all but Label
     readonly property int minimumWidth: fixedWidth + 150
 
     Column {
@@ -143,6 +143,16 @@ Panel {
                                     }
                                 }
                             }
+                            Item {
+                                width: 112
+                                height: 48
+                                SignalBars {
+                                    x: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: row.device.online
+                                    rssi: row.device.rssi
+                                }
+                            }
                             Cell { width: 100; text: row.device.group || "—" }
                             Cell { width: 130; text: row.device.productName || "—" }
                             Cell {
@@ -166,16 +176,6 @@ Panel {
                                 text: ({ linked: "Linked", offline: "Offline", missing: "Missing" })[state] || "—"
                                 color: state === "linked" ? Theme.ok : state === "offline" ? Theme.warn
                                      : state === "missing" ? Theme.crit : Theme.faint
-                            }
-                            Item {
-                                width: 92
-                                height: 48
-                                SignalBars {
-                                    x: 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    visible: row.device.online
-                                    rssi: row.device.rssi
-                                }
                             }
                         }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }

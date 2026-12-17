@@ -32,6 +32,14 @@
 
 int main(int argc, char *argv[])
 {
+    // Wall panel: Qt's on-screen keyboard, drawn inside Lumen's window (PanelKeyboard.qml) rather
+    // than a window of its own. Chosen before the application starts, as Qt requires.
+    for (int i = 1; i < argc; ++i) {
+        if (qstrcmp(argv[i], "--panel") == 0) {
+            qputenv("QT_IM_MODULE", "qtvirtualkeyboard");
+            qputenv("QT_VIRTUALKEYBOARD_DESKTOP_DISABLE", "1");
+        }
+    }
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("Lumen"));
     QGuiApplication::setOrganizationName(QStringLiteral("Federated Designs"));
@@ -73,9 +81,11 @@ int main(int argc, char *argv[])
                                        QStringLiteral("ms"), QStringLiteral("4000"));
     QCommandLineOption size(QStringLiteral("size"), QStringLiteral("Window size, WxH."), QStringLiteral("WxH"));
     QCommandLineOption fullScreen(QStringLiteral("fullscreen"), QStringLiteral("Fill the screen, as a wall panel does."));
+    QCommandLineOption panel(QStringLiteral("panel"), QStringLiteral("Wall panel: full screen, an on-screen keyboard, "
+                                                                     "and Workbench and Audit inside Settings."));
     QCommandLineOption sandbox(QStringLiteral("sandbox"), QStringLiteral("Development: keep settings and data apart from the real ones."));
     QCommandLineOption scheduleEditor(QStringLiteral("schedule-editor"), QStringLiteral("Development: open the schedule editor with a sample."));
-    parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size, fullScreen, sandbox, scheduleEditor });
+    parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size, fullScreen, panel, sandbox, scheduleEditor });
     parser.process(app);
 
     lumen::lifx::LanClient client;
@@ -182,9 +192,11 @@ int main(int argc, char *argv[])
         initial.insert(QStringLiteral("width"), wh[0].toInt());
         initial.insert(QStringLiteral("height"), wh[1].toInt());
     }
+    if (parser.isSet(panel))
+        initial.insert(QStringLiteral("panel"), true);
     engine.setInitialProperties(initial);
     engine.loadFromModule("LumenApp", "Main");
-    if (parser.isSet(fullScreen)) {
+    if (parser.isSet(fullScreen) || parser.isSet(panel)) {
         if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0)))
             window->showFullScreen();
     }

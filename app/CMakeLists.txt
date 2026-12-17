@@ -22,6 +22,7 @@ qt_add_qml_module(lumen
         qml/NumberField.qml
         qml/LumenCombo.qml
         qml/LumenField.qml
+        qml/PanelKeyboard.qml
         qml/Panel.qml
         qml/Pill.qml
         qml/SignalBars.qml
