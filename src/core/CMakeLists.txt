@@ -29,8 +29,33 @@ qt_add_resources(lumen_core lumen_products
     FILES lifx/data/products.json
 )
 
+# The data model: hub/home.idl is a copy of Lumen Hub's idl/home.idl, and must stay the same file.
+# Where the hub's repository is beside this one (LUMEN_SERVER), the build checks it; and both builds
+# read the model's version from its "MODEL_VERSION <major>.<minor>" line.
+set(LUMEN_SERVER "${CMAKE_SOURCE_DIR}/../lumen-server" CACHE PATH "Lumen Hub's repository, for the data model check")
+option(LUMEN_SKIP_IDL_CHECK "Build even if hub/home.idl differs from Lumen Hub's" OFF)
+set(LUMEN_HUB_IDL "${LUMEN_SERVER}/idl/home.idl")
+if(EXISTS "${LUMEN_HUB_IDL}" AND NOT LUMEN_SKIP_IDL_CHECK)
+    file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/hub/home.idl" LUMEN_OUR_IDL)
+    file(SHA256 "${LUMEN_HUB_IDL}" LUMEN_THEIR_IDL)
+    if(NOT LUMEN_OUR_IDL STREQUAL LUMEN_THEIR_IDL)
+        message(FATAL_ERROR "src/core/hub/home.idl differs from Lumen Hub's ${LUMEN_HUB_IDL}. "
+                            "Copy the hub's over it (the data model is the hub's), or build with "
+                            "-DLUMEN_SKIP_IDL_CHECK=ON.")
+    endif()
+elseif(NOT EXISTS "${LUMEN_HUB_IDL}")
+    message(STATUS "Lumen Hub's repository isn't at ${LUMEN_SERVER}: hub/home.idl not checked against it")
+endif()
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/hub/home.idl" LUMEN_MODEL_LINE REGEX "MODEL_VERSION [0-9]+\\.[0-9]+")
+string(REGEX MATCH "MODEL_VERSION ([0-9]+)\\.([0-9]+)" LUMEN_MODEL_MATCH "${LUMEN_MODEL_LINE}")
+if(NOT LUMEN_MODEL_MATCH)
+    message(FATAL_ERROR "hub/home.idl has no \"MODEL_VERSION <major>.<minor>\" line")
+endif()
+target_compile_definitions(lumen_core PUBLIC LUMEN_MODEL_MAJOR=${CMAKE_MATCH_1} LUMEN_MODEL_MINOR=${CMAKE_MATCH_2})
+message(STATUS "Lumen data model ${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
+
 # Lumen Hub over Nexus DDS, when the Nexus SDK (0.8 or later) is installed. Without it, HubBus_none
-# stands in and Lumen talks to the lights directly. hub/home.idl is a copy of lumen-hub's idl/home.idl.
+# stands in and Lumen talks to the lights directly.
 find_package(nexus 0.8 QUIET)
 if(nexus_FOUND)
     nexus_dds_generate(LUMEN_HOME_TYPES hub/home.idl)

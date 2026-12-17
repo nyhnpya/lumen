@@ -232,6 +232,10 @@ void HubLink::drain()
     for (const std::string &id : u.goneComputers)
         m_computers.remove(text(id));
 
+    const bool model = !u.models.empty();
+    for (const hub::ModelRecord &r : u.models)
+        m_model = r;
+
     bool searched = false;
     const std::string me = clientName();
     for (const hub::WeatherSearchRecord &s : u.weatherSearches) {
@@ -276,6 +280,8 @@ void HubLink::drain()
         emit weatherSearchChanged();
     if (computers)
         emit computersChanged();
+    if (model)
+        emit modelChanged();
 }
 
 const hub::RoomRecord *HubLink::room(const QString &id) const
