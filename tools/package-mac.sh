@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Builds Lumen for release and wraps it in a signed, notarized installer package.
+# Builds Lumen for release and wraps it, with Lumen Agent (from lumen-server), in a signed, notarized
+# installer package.
 #
 #   tools/package-mac.sh [notary-profile]
 #
@@ -95,8 +96,39 @@ EOF
 PKG=$OUT/Lumen-$VERSION-build$BUILD_NUMBER.pkg
 pkgbuild --root $STAGE --component-plist $COMPONENTS --identifier com.federateddesigns.lumen.pkg \
          --version $VERSION.$BUILD_NUMBER --install-location /Applications $BUILD/Lumen-component.pkg
-productbuild --package $BUILD/Lumen-component.pkg --sign "$PKG_ID" --timestamp $PKG
-rm $BUILD/Lumen-component.pkg
+
+# Lumen Agent: this Mac as one of the home's computers, reported to Lumen Hub from boot on. Built
+# from the hub's repository (LUMEN_SERVER, default ../lumen-server) with cJSON linked in, and
+# installed with its launchd daemon and scripts from there (packaging/macos).
+SERVER=${LUMEN_SERVER:-${ROOT:h}/lumen-server}
+AGENT_BUILD=$BUILD/agent
+AGENT_NUMBER=$(tr -d '[:space:]' < $SERVER/packaging/agent_build_number.linux)
+[[ $AGENT_NUMBER == <-> ]] || { echo "$SERVER/packaging/agent_build_number.linux doesn't hold a number." >&2; exit 1; }
+AGENT_VERSION=$(sed -n 's/^project(lumen_hub VERSION \([0-9.]*\).*/\1/p' $SERVER/CMakeLists.txt)
+echo "Lumen Agent $AGENT_VERSION build $AGENT_NUMBER"
+cmake -S $SERVER -B $AGENT_BUILD -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_MACOS \
+      -DLUMEN_AGENT_STANDALONE=ON -DLUMEN_BUILD=$AGENT_NUMBER >/dev/null
+cmake --build $AGENT_BUILD --target lumen-agent
+if otool -L $AGENT_BUILD/lumen-agent | grep -qE '/opt/homebrew|/usr/local/(lib|opt)'; then
+    echo "lumen-agent still links a library from Homebrew or /usr/local:" >&2
+    otool -L $AGENT_BUILD/lumen-agent >&2
+    exit 1
+fi
+AGENT_ROOT=$BUILD/agent-root
+AGENT_SCRIPTS=$BUILD/agent-scripts
+rm -rf $AGENT_ROOT $AGENT_SCRIPTS
+mkdir -p $AGENT_ROOT/usr/local/libexec $AGENT_ROOT/Library/LaunchDaemons $AGENT_SCRIPTS
+cp $AGENT_BUILD/lumen-agent $AGENT_ROOT/usr/local/libexec/
+cp $SERVER/packaging/macos/com.federateddesigns.lumen-agent.plist $AGENT_ROOT/Library/LaunchDaemons/
+cp $SERVER/packaging/macos/{preinstall,postinstall} $AGENT_SCRIPTS/
+$SIGN --identifier com.federateddesigns.lumen-agent $AGENT_ROOT/usr/local/libexec/lumen-agent
+pkgbuild --root $AGENT_ROOT --scripts $AGENT_SCRIPTS --identifier com.federateddesigns.lumen-agent.pkg \
+         --version $AGENT_VERSION.$AGENT_NUMBER --install-location / --ownership recommended \
+         $BUILD/LumenAgent-component.pkg
+
+productbuild --package $BUILD/Lumen-component.pkg --package $BUILD/LumenAgent-component.pkg \
+             --sign "$PKG_ID" --timestamp $PKG
+rm $BUILD/Lumen-component.pkg $BUILD/LumenAgent-component.pkg
 
 if [[ -n $PROFILE ]]; then
     xcrun notarytool submit $PKG --keychain-profile "$PROFILE" --wait
