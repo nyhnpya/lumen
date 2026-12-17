@@ -32,6 +32,7 @@ ApplicationWindow {
     Rail {
         id: rail
         narrow: window.narrow
+        showClock: window.panel
         z: 2
         x: 0
         y: window.narrow ? window.height - height : 0
@@ -133,12 +134,13 @@ ApplicationWindow {
     Shortcut { sequence: "Escape"; enabled: drawer.opened; onActivated: drawer.close() }
 
     // Wall panel: the on-screen keyboard, over everything (popups included). While it's up, the
-    // views and popups slide up just enough to keep the field being typed in above it.
+    // views and popups slide up just enough to keep the field being typed in above it. Popups live
+    // in Overlay.overlay, which Qt keeps at z 1000001, so the keyboard sits above that.
     Loader {
         id: keyboard
         active: window.panel
         parent: Overlay.overlay.parent
-        z: 1000
+        z: Overlay.overlay.z + 1
         width: window.width
         height: window.height
         source: "PanelKeyboard.qml"

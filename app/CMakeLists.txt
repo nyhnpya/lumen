@@ -1,6 +1,6 @@
 qt_add_executable(lumen main.cpp)
 
-set_source_files_properties(qml/Theme.qml qml/App.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/App.qml qml/Clock.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(lumen
     URI LumenApp
@@ -8,6 +8,7 @@ qt_add_qml_module(lumen
     QML_FILES
         qml/Main.qml
         qml/Theme.qml
+        qml/Clock.qml
         qml/App.qml
         # Design system
         qml/Glow.qml

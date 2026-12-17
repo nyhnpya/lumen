@@ -18,11 +18,9 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
-    // Re-evaluated once a minute so the greeting follows the time of day.
-    property date now: new Date()
-    Timer { interval: 60000; running: true; repeat: true; onTriggered: view.now = new Date() }
+    // The greeting follows the time of day.
     readonly property string partOfDay: {
-        const h = now.getHours()
+        const h = Clock.now.getHours()
         return h < 5 ? "night" : h < 12 ? "morning" : h < 17 ? "afternoon" : h < 22 ? "evening" : "night"
     }
 
@@ -47,23 +45,61 @@ Flickable {
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 28
 
-        Column {
+        // The date and a greeting, with the time across from them.
+        RowLayout {
             Layout.fillWidth: true
-            spacing: 4
-            Text {
-                text: (Qt.formatDate(view.now, "dddd") + " " + view.partOfDay).toUpperCase()
-                color: Theme.muted
-                font.family: Theme.fontBody
-                font.pixelSize: Theme.sizeEyebrow
-                font.letterSpacing: 1.4
+            spacing: 16
+
+            Column {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignBottom
+                spacing: 4
+                Text {
+                    width: parent.width
+                    text: Clock.date.toUpperCase()
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.letterSpacing: 1.4
+                    elide: Text.ElideRight
+                }
+                Text {
+                    id: greeting
+                    width: parent.width
+                    text: view.partOfDay === "night" ? "Good night." : "Good " + view.partOfDay + "."
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: view.narrow ? 32 : Theme.sizeH1
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: -0.8
+                    elide: Text.ElideRight
+                }
             }
-            Text {
-                text: view.partOfDay === "night" ? "Good night." : "Good " + view.partOfDay + "."
-                color: Theme.text
-                font.family: Theme.fontDisplay
-                font.pixelSize: view.narrow ? 32 : Theme.sizeH1
-                font.weight: Font.DemiBold
-                font.letterSpacing: -0.8
+
+            Row {
+                Layout.alignment: Qt.AlignBottom
+                spacing: 6
+                Accessible.role: Accessible.StaticText
+                Accessible.name: Clock.time + (Clock.meridiem ? " " + Clock.meridiem : "")
+                Text {
+                    id: clockTime
+                    text: Clock.time
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: greeting.font.pixelSize
+                    font.weight: Font.Light
+                    font.letterSpacing: -0.8
+                    font.features: { "tnum": 1 }
+                }
+                Text {
+                    visible: text !== ""
+                    anchors.baseline: clockTime.baseline
+                    text: Clock.meridiem
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.letterSpacing: 1.4
+                }
             }
         }
 
