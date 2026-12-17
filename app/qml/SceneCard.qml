@@ -15,6 +15,8 @@ Rectangle {
     required property var colors
     required property string rooms
     required property bool cloud            // from LIFX Cloud: read-only here except the fade
+
+    signal editRequested(string sceneId, string name, int fadeMs)
     property var result: undefined          // { done, failed } from the last apply
 
     readonly property bool applying: App.scenes.applying === sceneId
@@ -114,6 +116,13 @@ Rectangle {
                     rightPadding: 0
                     onClicked: card.mode = card.mode === "more" ? "" : "more"
                     Accessible.name: "More for " + card.name
+                }
+                LumenButton {
+                    visible: !card.cloud
+                    text: "Edit"
+                    enabled: App.scenes.canSave
+                    onClicked: card.editRequested(card.sceneId, card.name, card.fadeMs)
+                    Accessible.name: "Edit " + card.name
                 }
                 LumenButton {
                     kind: "primary"

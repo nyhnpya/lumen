@@ -104,6 +104,18 @@ public:
     Q_INVOKABLE void setFade(const QString &id, int fadeMs);
     Q_INVOKABLE void remove(const QString &id);
 
+    // Editing a scene. Its lights as maps: { serial, label, room, online (the light is here now),
+    // powered, hue (degrees), saturation, brightness (0-1), kelvin, fields (the Field bits it sets) }.
+    Q_INVOKABLE QVariantList lights(const QString &id) const;
+    // A light as it is now, in the same form, to add to a scene: it sets everything. Empty if unknown.
+    Q_INVOKABLE QVariantMap lightNow(const QString &serial) const;
+    // Shows these lights (in that form) as they'd be, on the lights themselves, with the fade; nothing
+    // is saved. Lights that aren't here are skipped.
+    Q_INVOKABLE void preview(const QVariantList &lights, int fadeMs);
+    // Saves the scene whole, to the hub: its name, fade and lights. False for a LIFX Cloud scene, one
+    // that isn't known, or without the hub.
+    Q_INVOKABLE bool save(const QString &id, const QString &name, int fadeMs, const QVariantList &lights);
+
     // Replaces the LIFX Cloud scenes with these, matching their selectors to known lights. Lumen's
     // own scenes are untouched; a cloud scene keeps the fade chosen here.
     void setCloudScenes(const QList<ImportedScene> &scenes);

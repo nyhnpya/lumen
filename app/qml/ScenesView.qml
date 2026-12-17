@@ -233,6 +233,7 @@ Flickable {
                     delegate: SceneCard {
                         width: cards.cellWidth
                         result: view.results[sceneId]
+                        onEditRequested: (id, name, fade) => sceneEditor.openScene(id, name, fade)
                     }
                 }
 
@@ -291,5 +292,10 @@ Flickable {
             font.family: Theme.fontBody
             font.pixelSize: Theme.sizeMeta
         }
+    }
+
+    SceneEditor {
+        id: sceneEditor
+        narrow: view.narrow
     }
 }

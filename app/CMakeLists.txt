@@ -32,6 +32,7 @@ qt_add_qml_module(lumen
         qml/ComputersView.qml
         qml/HubQuietBanner.qml
         qml/MissingComputersBanner.qml
+        qml/SceneEditor.qml
         qml/Panel.qml
         qml/Pill.qml
         qml/SignalBars.qml

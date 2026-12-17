@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QUuid>
 
+#include <algorithm>
 #include <cmath>
 
 namespace lumen {
@@ -442,4 +443,106 @@ void SceneStore::handOver()
     }
 }
 
+namespace {
+
+QVariantMap lightMap(const SceneStore::Light &l, bool online)
+{
+    return {
+        { QStringLiteral("serial"), l.serial },
+        { QStringLiteral("label"), l.label },
+        { QStringLiteral("room"), l.room },
+        { QStringLiteral("online"), online },
+        { QStringLiteral("powered"), l.powered },
+        { QStringLiteral("hue"), l.color.hue / 65535.0 * 360.0 },
+        { QStringLiteral("saturation"), l.color.saturation / 65535.0 },
+        { QStringLiteral("brightness"), l.color.brightness / 65535.0 },
+        { QStringLiteral("kelvin"), int(l.color.kelvin) },
+        { QStringLiteral("fields"), int(l.fields) },
+    };
+}
+
+SceneStore::Light lightFrom(const QVariantMap &m)
+{
+    SceneStore::Light l;
+    l.serial = m.value(QStringLiteral("serial")).toString();
+    l.label = m.value(QStringLiteral("label")).toString();
+    l.room = m.value(QStringLiteral("room")).toString();
+    l.powered = m.value(QStringLiteral("powered")).toBool();
+    const auto word = [](double fraction) { return quint16(std::lround(std::clamp(fraction, 0.0, 1.0) * 65535.0)); };
+    l.color.hue = word(std::fmod(std::fmod(m.value(QStringLiteral("hue")).toDouble(), 360.0) + 360.0, 360.0) / 360.0);
+    l.color.saturation = word(m.value(QStringLiteral("saturation")).toDouble());
+    l.color.brightness = word(m.value(QStringLiteral("brightness")).toDouble());
+    l.color.kelvin = quint16(std::clamp(m.value(QStringLiteral("kelvin")).toInt(), 1500, 9000));
+    l.fields = quint8(m.value(QStringLiteral("fields"), int(SceneStore::AllFields)).toInt() & SceneStore::AllFields);
+    return l;
+}
+
+} // namespace
+
+QVariantList SceneStore::lights(const QString &id) const
+{
+    QVariantList out;
+    if (const Scene *s = scene(id)) {
+        for (const Light &l : s->lights) {
+            const Device *d = m_manager->find(l.serial);
+            out << lightMap(l, d && d->online());
+        }
+    }
+    return out;
+}
+
+QVariantMap SceneStore::lightNow(const QString &serial) const
+{
+    const Device *d = m_manager->find(serial);
+    if (!d)
+        return {};
+    Light l;
+    l.serial = d->serialString();
+    l.label = d->label();
+    l.room = d->group();
+    l.powered = d->targetPowered();
+    l.color = d->targetHsbk();
+    l.fields = AllFields;
+    return lightMap(l, d->online());
+}
+
+void SceneStore::preview(const QVariantList &lights, int fadeMs)
+{
+    for (const QVariant &v : lights) {
+        const Light l = lightFrom(v.toMap());
+        const Device *d = m_manager->find(l.serial);
+        if (!d || !d->online())
+            continue;
+        Hsbk c = d->targetHsbk();
+        if (l.fields & Hue) c.hue = l.color.hue;
+        if (l.fields & Saturation) c.saturation = l.color.saturation;
+        if (l.fields & Brightness) c.brightness = l.color.brightness;
+        if (l.fields & Kelvin) c.kelvin = l.color.kelvin;
+        if (l.fields & (Hue | Saturation | Brightness | Kelvin))
+            m_manager->setColor(l.serial, c.hue / 65535.0 * 360.0, c.saturation / 65535.0, c.brightness / 65535.0,
+                                c.kelvin, d->powered() ? fadeMs : 0, m_manager->reliable());
+        if (l.fields & Power)
+            m_manager->setPower(l.serial, l.powered, fadeMs, m_manager->reliable());
+    }
+}
+
+bool SceneStore::save(const QString &id, const QString &name, int fadeMs, const QVariantList &lights)
+{
+    const Scene *s = scene(id);
+    if (!s || !s->cloudId.isEmpty() || !canSave())
+        return false;
+    Scene changed = *s;
+    if (!name.trimmed().isEmpty())
+        changed.name = name.trimmed();
+    changed.fadeMs = qMax(0, fadeMs);
+    changed.lights.clear();
+    for (const QVariant &v : lights) {
+        const Light l = lightFrom(v.toMap());
+        if (!l.serial.isEmpty())
+            changed.lights << l;
+    }
+    return m_hub->sendScene(hub::SceneAction::Put, toRecord(changed));
+}
+
 } // namespace lumen
+
