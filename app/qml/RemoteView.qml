@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import LumenApp
 
 // Media: the TVs (a Samsung, an Apple TV) and the AV receiver (a Denon AVR) Lumen Hub keeps connections to. The
-// TV: power, pairing, its apps, a d-pad, playback, volume and inputs. The receiver: power, volume,
+// TV: power, pairing, its apps (a drop-down), a d-pad, playback, volume and inputs. The receiver: power, volume,
 // mute, the input and the sound mode. What shows is what each last reported, whoever changed it
 // (their own remotes too); a button asks the hub, over DDS, and the answer redraws it. The hub's
 // web page has the same Remote.
@@ -211,55 +211,37 @@ Flickable {
                         }
                     }
 
-                    // Apps it has, of those the hub knows; the one on screen is lit.
-                    Column {
+                    // The TV's apps, of those the hub knows, in one drop-down showing the one on screen.
+                    RowLayout {
                         Layout.fillWidth: true
                         visible: tv.paired && tv.t.apps.length > 0
-                        spacing: 10
+                        spacing: 12
                         opacity: tv.live ? 1 : 0.45
                         Text {
-                            text: "APPS"
+                            text: "APP"
                             color: Theme.muted
                             font.family: Theme.fontBody
                             font.pixelSize: Theme.sizeEyebrow
                             font.letterSpacing: 1.4
                         }
-                        GridLayout {
-                            width: parent.width
-                            columns: Math.max(2, Math.floor((width + 8) / (view.narrow ? 140 : 150)))
-                            rowSpacing: 8
-                            columnSpacing: 8
-                            Repeater {
-                                model: tv.t.apps
-                                delegate: AbstractButton {
-                                    id: app
-                                    required property var modelData
-                                    readonly property bool chosen: modelData.id === tv.t.app
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 100
-                                    Layout.minimumWidth: 0
-                                    implicitHeight: 44
-                                    enabled: App.hub.connected && (tv.apple ? tv.live : tv.on)
-                                    focusPolicy: Qt.StrongFocus
-                                    Accessible.name: modelData.name
-                                    onClicked: App.hub.tvApp(tv.t.id, modelData.id)
-                                    background: Rectangle {
-                                        radius: Theme.radiusMd
-                                        color: app.chosen ? Theme.accentWash : app.down ? Theme.line : "transparent"
-                                        border.color: app.chosen ? Theme.accent : app.hovered ? Theme.lineHover : Theme.lineStrong
-                                        FocusRing { target: app; radius: Theme.radiusMd }
-                                    }
-                                    contentItem: Text {
-                                        leftPadding: 14
-                                        rightPadding: 10
-                                        verticalAlignment: Text.AlignVCenter
-                                        elide: Text.ElideRight
-                                        text: app.modelData.name
-                                        color: app.chosen ? Theme.accent : Theme.text
-                                        font.family: Theme.fontBody
-                                        font.pixelSize: Theme.sizeBody
-                                    }
-                                }
+                        LumenCombo {
+                            id: apps
+                            readonly property int showing: tv.t.apps.findIndex(a => a.id === tv.t.app)
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: 360
+                            implicitHeight: 44
+                            font.pixelSize: Theme.sizeBody
+                            model: tv.t.apps
+                            textRole: "name"
+                            valueRole: "id"
+                            currentIndex: showing
+                            displayText: currentIndex >= 0 ? currentText : "Open an app…"
+                            enabled: App.hub.connected && (tv.apple ? tv.live : tv.on)
+                            Accessible.name: "Open an app on " + tv.t.name
+                            onActivated: index => {
+                                App.hub.tvApp(tv.t.id, tv.t.apps[index].id)
+                                // Back to what the TV reports, once it has switched.
+                                currentIndex = Qt.binding(() => apps.showing)
                             }
                         }
                     }
