@@ -4,7 +4,9 @@ import QtQuick.Layouts
 import LumenApp
 
 // Energy: what the house uses, estimated by Lumen Hub from each device's published power figures.
-// Now, today and this month; a bar per month; and each device's share of this month.
+// The whole home's figure first, large (now, today or this month), and under it what makes it up:
+// tap a part to break it down further (home → system → room → light), the crumbs lead back up.
+// Then a bar per month for the whole home.
 Flickable {
     id: view
 
@@ -36,6 +38,75 @@ Flickable {
     ]
     function system(kind) {
         return systems.find(s => s.key === (kind === "appletv" ? "tv" : kind)) || { name: kind, color: Theme.muted }
+    }
+
+    // What's measured: watts now, or kWh today or this month.
+    property string metric: "watts"
+    readonly property var metrics: [
+        { key: "watts", name: "Now", home: "right now" },
+        { key: "todayKwh", name: "Today", home: "today" },
+        { key: "monthKwh", name: "This month", home: "this month" },
+    ]
+    function amount(v) { return metric === "watts" ? Math.round(v) + " W" : kwh(v) + " kWh" }
+
+    // Where the breakdown is: [] the whole home, then a system ({ key, name }), then for lights a
+    // room ({ key, name }).
+    property var path: []
+
+    // Each light's room, by the hub's id for it ("lifx-" and the serial in hex).
+    readonly property var roomOf: {
+        const out = {}
+        const tick = [App.rooms.count, App.rooms.deviceCount]   // rebuilt as rooms and lights change
+        for (const r of App.rooms.all())
+            for (const d of r.devices)
+                out["lifx-" + d.serial.replace(/:/g, "").toLowerCase()] = { key: r.assigned ? r.groupId : "", name: r.assigned ? r.name : "No room" }
+        return out
+    }
+
+    // The level shown: its total and its parts, biggest first. A part with parts of its own drills.
+    readonly property var level: {
+        const m = metric
+        const at = path
+        let items = devices.map(d => ({ d: d, sys: system(d.kind), sysKey: d.kind === "appletv" ? "tv" : d.kind,
+                                        room: roomOf[d.id] || { key: "", name: "No room" } }))
+        let parts = []
+        const group = (keyOf, make) => {
+            const by = {}
+            for (const i of items) {
+                const k = keyOf(i)
+                if (!by[k]) by[k] = Object.assign(make(i), { key: k, value: 0, count: 0, on: 0 })
+                by[k].value += i.d[m] || 0
+                by[k].count += 1
+                by[k].on += i.d.watts > 0 ? 1 : 0
+            }
+            return Object.values(by)
+        }
+        if (at.length === 0) {
+            parts = group(i => i.sysKey, i => ({ name: i.sys.name, color: i.sys.color, unit: i.sysKey === "light" ? "light" : "device" }))
+            parts.forEach(p => p.drill = p.count > 1 || p.key === "light")
+        } else {
+            items = items.filter(i => i.sysKey === at[0].key)
+            if (at[0].key === "light" && at.length === 1) {
+                parts = group(i => i.room.key, i => ({ name: i.room.name, color: i.sys.color, unit: "light" }))
+                parts.forEach(p => p.drill = true)
+            } else {
+                if (at.length > 1)
+                    items = items.filter(i => i.room.key === at[1].key)
+                parts = items.map(i => ({ key: i.d.id, name: i.d.name, color: i.sys.color, value: i.d[m] || 0,
+                                          count: 1, on: i.d.watts > 0 ? 1 : 0, drill: false }))
+            }
+        }
+        parts.sort((a, b) => b.value - a.value || natural(a.name, b.name))
+        const sum = parts.reduce((s, p) => s + p.value, 0)
+        // The home's own figure is the hub's total; a part's is what its parts add up to.
+        const total = at.length === 0 && energy[m] !== undefined ? energy[m] : sum
+        return { total: total, sum: sum, parts: parts }
+    }
+    readonly property real homeTotal: energy[metric] || 0
+    // Names in reading order: "Light 2" before "Light 10".
+    function natural(a, b) {
+        const pad = t => t.replace(/\d+/g, n => n.padStart(8, "0"))
+        return pad(a).localeCompare(pad(b))
     }
 
     function kwh(v) { return v >= 100 ? Math.round(v).toString() : v >= 10 ? v.toFixed(1) : v.toFixed(2) }
@@ -88,13 +159,251 @@ Flickable {
             font.pixelSize: Theme.sizeBody
         }
 
-        // The three numbers.
-        Row {
+        // The figure, and what makes it up.
+        Panel {
             visible: view.has
-            spacing: view.narrow ? 28 : 48
-            Stat { value: Math.round(view.energy.watts || 0) + " W"; label: "right now" }
-            Stat { value: view.kwh(view.energy.todayKwh || 0) + " kWh"; label: "today" }
-            Stat { value: view.kwh(view.energy.monthKwh || 0) + " kWh"; label: "this month" }
+            Layout.fillWidth: true
+
+            Column {
+                width: parent.width
+                spacing: 18
+
+                // Where: Home › Lights › Living Room. Every crumb but the last goes back up.
+                RowLayout {
+                    width: parent.width
+                    spacing: 12
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: [{ name: "Home" }].concat(view.path)
+                            delegate: Row {
+                                id: crumb
+                                required property var modelData
+                                required property int index
+                                readonly property bool last: index === view.path.length
+                                spacing: 6
+                                Text {
+                                    visible: crumb.index > 0
+                                    text: "›"
+                                    color: Theme.faint
+                                    font.family: Theme.fontBody
+                                    font.pixelSize: Theme.sizeSmall
+                                }
+                                Text {
+                                    text: crumb.modelData.name
+                                    color: crumb.last ? Theme.text : crumbArea.containsMouse ? Theme.text : Theme.accent
+                                    font.family: Theme.fontBody
+                                    font.pixelSize: Theme.sizeSmall
+                                    font.weight: crumb.last ? Font.Medium : Font.Normal
+                                    MouseArea {
+                                        id: crumbArea
+                                        enabled: !crumb.last
+                                        anchors.fill: parent
+                                        anchors.margins: -10   // a finger-sized target
+                                        hoverEnabled: true
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                        onClicked: view.path = view.path.slice(0, crumb.index)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Now, today or this month.
+                    Row {
+                        spacing: 6
+                        Repeater {
+                            model: view.metrics
+                            delegate: Chip {
+                                required property var modelData
+                                text: modelData.name
+                                selected: view.metric === modelData.key
+                                onClicked: view.metric = modelData.key
+                            }
+                        }
+                    }
+                }
+
+                // The figure: the home's, or the part's with its share of the home's.
+                Column {
+                    width: parent.width
+                    spacing: 2
+                    Text {
+                        text: view.amount(view.level.total)
+                        color: Theme.text
+                        font.family: Theme.fontDisplay
+                        font.pixelSize: view.narrow ? 64 : 88
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: -2
+                        font.features: { "tnum": 1 }
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        text: view.path.length === 0
+                              ? "The whole home, " + view.metrics.find(x => x.key === view.metric).home
+                              : (view.homeTotal > 0 ? Math.round(100 * view.level.total / view.homeTotal) + "% of the home's "
+                                                      : "Of the home's ") + view.amount(view.homeTotal)
+                        color: Theme.muted
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeBody
+                    }
+                }
+
+                // The parts as one bar, each its share; 2 px of surface between them. Tap one to open it.
+                Item {
+                    id: bar
+                    width: parent.width
+                    height: 14
+                    visible: view.level.sum > 0
+                    readonly property var shown: view.level.parts.filter(p => p.value > 0)
+                    readonly property real gaps: 2 * Math.max(0, shown.length - 1)
+
+                    Rectangle {   // the track, for a level with nothing in it yet
+                        anchors.fill: parent
+                        radius: 4
+                        color: Theme.line
+                    }
+                    Row {
+                        spacing: 2
+                        Repeater {
+                            model: bar.shown
+                            delegate: Rectangle {
+                                required property var modelData
+                                required property int index
+                                width: Math.max(2, (bar.width - bar.gaps) * modelData.value / view.level.sum)
+                                height: bar.height
+                                color: modelData.color
+                                topLeftRadius: index === 0 ? 4 : 0
+                                bottomLeftRadius: index === 0 ? 4 : 0
+                                topRightRadius: index === bar.shown.length - 1 ? 4 : 0
+                                bottomRightRadius: index === bar.shown.length - 1 ? 4 : 0
+                                MouseArea {
+                                    anchors.fill: parent
+                                    anchors.topMargin: -12
+                                    anchors.bottomMargin: -12
+                                    enabled: parent.modelData.drill
+                                    onClicked: view.path = view.path.concat([{ key: parent.modelData.key, name: parent.modelData.name }])
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // The parts, biggest first: each its share, its figure, and › when it breaks down further.
+                Column {
+                    width: parent.width
+                    spacing: 0
+
+                    Repeater {
+                        model: view.level.parts
+                        delegate: Item {
+                            id: part
+                            required property var modelData
+                            readonly property real share: view.level.sum > 0 ? modelData.value / view.level.sum : 0
+                            width: parent.width
+                            height: 60
+
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.leftMargin: -10
+                                anchors.rightMargin: -10
+                                radius: 10
+                                color: partArea.pressed ? Theme.line : partArea.containsMouse && part.modelData.drill ? Qt.rgba(1, 1, 1, 0.03) : "transparent"
+                            }
+                            Rectangle {   // a hairline between rows
+                                width: parent.width
+                                height: 1
+                                color: Theme.line
+                                anchors.bottom: parent.bottom
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: 12
+                                Rectangle {
+                                    width: 10; height: 10; radius: 5
+                                    color: part.modelData.color
+                                }
+                                Column {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    RowLayout {
+                                        width: parent.width
+                                        spacing: 8
+                                        Text {
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                            text: part.modelData.name
+                                            color: Theme.text
+                                            font.family: Theme.fontBody
+                                            font.pixelSize: Theme.sizeBody
+                                        }
+                                        Text {
+                                            // How many it's made of; a light that's off still draws a little.
+                                            text: part.modelData.drill
+                                                  ? part.modelData.count + " " + part.modelData.unit + (part.modelData.count === 1 ? "" : "s")
+                                                  : view.metric === "watts" && part.modelData.value === 0 ? "off" : ""
+                                            color: Theme.faint
+                                            font.family: Theme.fontBody
+                                            font.pixelSize: Theme.sizeMeta
+                                        }
+                                    }
+                                    // Its share of this level.
+                                    Rectangle {
+                                        width: parent.width
+                                        height: 4
+                                        radius: 2
+                                        color: Theme.line
+                                        Rectangle {
+                                            visible: part.share > 0
+                                            width: Math.max(4, parent.width * part.share)
+                                            height: 4
+                                            radius: 2
+                                            color: part.modelData.color
+                                        }
+                                    }
+                                }
+                                Text {
+                                    Layout.preferredWidth: 48
+                                    horizontalAlignment: Text.AlignRight
+                                    text: Math.round(100 * part.share) + "%"
+                                    color: Theme.muted
+                                    font.family: Theme.fontBody
+                                    font.pixelSize: Theme.sizeSmall
+                                    font.features: { "tnum": 1 }
+                                }
+                                Text {
+                                    Layout.preferredWidth: view.narrow ? 76 : 96
+                                    horizontalAlignment: Text.AlignRight
+                                    text: view.amount(part.modelData.value)
+                                    color: Theme.text
+                                    font.family: Theme.fontBody
+                                    font.pixelSize: Theme.sizeSmall
+                                    font.weight: Font.Medium
+                                    font.features: { "tnum": 1 }
+                                }
+                                Text {
+                                    Layout.preferredWidth: 14
+                                    text: part.modelData.drill ? "›" : ""
+                                    color: Theme.muted
+                                    font.family: Theme.fontBody
+                                    font.pixelSize: 20
+                                }
+                            }
+                            MouseArea {
+                                id: partArea
+                                anchors.fill: parent
+                                enabled: part.modelData.drill
+                                hoverEnabled: true
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: view.path = view.path.concat([{ key: part.modelData.key, name: part.modelData.name }])
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // A bar per month. Tap one for its total.
@@ -110,7 +419,7 @@ Flickable {
                     width: parent.width
                     Text {
                         Layout.fillWidth: true
-                        text: "BY MONTH"
+                        text: "BY MONTH · WHOLE HOME"
                         color: Theme.muted
                         font.family: Theme.fontBody
                         font.pixelSize: Theme.sizeEyebrow
@@ -203,138 +512,6 @@ Flickable {
                     }
                 }
             }
-        }
-
-        // Each device's share of this month, biggest first.
-        Panel {
-            visible: view.has && view.devices.length > 0
-            Layout.fillWidth: true
-
-            Column {
-                width: parent.width
-                spacing: 4
-
-                RowLayout {
-                    width: parent.width
-                    height: 32
-                    Text {
-                        Layout.fillWidth: true
-                        text: "THIS MONTH BY DEVICE"
-                        color: Theme.muted
-                        font.family: Theme.fontBody
-                        font.pixelSize: Theme.sizeEyebrow
-                        font.weight: Font.Medium
-                        font.letterSpacing: 1.4
-                    }
-                    // Legend: the systems' colours, each named.
-                    Row {
-                        spacing: 14
-                        Repeater {
-                            model: view.systems
-                            delegate: Row {
-                                required property var modelData
-                                spacing: 6
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 8; height: 8; radius: 4
-                                    color: modelData.color
-                                }
-                                Text {
-                                    text: modelData.name
-                                    color: Theme.muted
-                                    font.family: Theme.fontBody
-                                    font.pixelSize: Theme.sizeMeta
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Repeater {
-                    model: view.devices
-                    delegate: Item {
-                        id: line
-                        required property var modelData
-                        readonly property var sys: view.system(modelData.kind)
-                        readonly property real most: view.devices.length > 0 ? Math.max(view.devices[0].monthKwh, 0.001) : 1
-                        width: parent.width
-                        height: 52
-
-                        RowLayout {
-                            anchors.fill: parent
-                            spacing: 12
-                            Rectangle {
-                                width: 10; height: 10; radius: 5
-                                color: line.sys.color
-                            }
-                            Column {
-                                Layout.fillWidth: true
-                                spacing: 6
-                                Text {
-                                    width: parent.width
-                                    elide: Text.ElideRight
-                                    text: line.modelData.name
-                                    color: Theme.text
-                                    font.family: Theme.fontBody
-                                    font.pixelSize: Theme.sizeSmall
-                                }
-                                // Magnitude against the biggest user, in the device's system colour.
-                                Rectangle {
-                                    width: parent.width
-                                    height: 4
-                                    radius: 2
-                                    color: Theme.line
-                                    Rectangle {
-                                        width: Math.max(4, parent.width * line.modelData.monthKwh / line.most)
-                                        height: 4
-                                        radius: 2
-                                        color: line.sys.color
-                                    }
-                                }
-                            }
-                            Text {
-                                Layout.preferredWidth: 70
-                                horizontalAlignment: Text.AlignRight
-                                text: line.modelData.watts > 0 ? Math.round(line.modelData.watts) + " W" : "off"
-                                color: line.modelData.watts > 0 ? Theme.muted : Theme.faint
-                                font.family: Theme.fontBody
-                                font.pixelSize: Theme.sizeSmall
-                                font.features: { "tnum": 1 }
-                            }
-                            Text {
-                                Layout.preferredWidth: 90
-                                horizontalAlignment: Text.AlignRight
-                                text: view.kwh(line.modelData.monthKwh) + " kWh"
-                                color: Theme.text
-                                font.family: Theme.fontBody
-                                font.pixelSize: Theme.sizeSmall
-                                font.weight: Font.Medium
-                                font.features: { "tnum": 1 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    component Stat: Column {
-        property string value
-        property string label
-        spacing: 2
-        Text {
-            text: parent.value
-            color: Theme.text
-            font.family: Theme.fontDisplay
-            font.pixelSize: 28
-            font.weight: Font.DemiBold
-            font.features: { "tnum": 1 }
-        }
-        Text {
-            text: parent.label
-            color: Theme.muted
-            font.family: Theme.fontBody
-            font.pixelSize: Theme.sizeMeta
         }
     }
 }
