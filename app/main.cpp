@@ -72,9 +72,10 @@ int main(int argc, char *argv[])
                                        QStringLiteral("Development: wait this long before the screenshot."),
                                        QStringLiteral("ms"), QStringLiteral("4000"));
     QCommandLineOption size(QStringLiteral("size"), QStringLiteral("Window size, WxH."), QStringLiteral("WxH"));
+    QCommandLineOption fullScreen(QStringLiteral("fullscreen"), QStringLiteral("Fill the screen, as a wall panel does."));
     QCommandLineOption sandbox(QStringLiteral("sandbox"), QStringLiteral("Development: keep settings and data apart from the real ones."));
     QCommandLineOption scheduleEditor(QStringLiteral("schedule-editor"), QStringLiteral("Development: open the schedule editor with a sample."));
-    parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size, sandbox, scheduleEditor });
+    parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size, fullScreen, sandbox, scheduleEditor });
     parser.process(app);
 
     lumen::lifx::LanClient client;
@@ -183,6 +184,10 @@ int main(int argc, char *argv[])
     }
     engine.setInitialProperties(initial);
     engine.loadFromModule("LumenApp", "Main");
+    if (parser.isSet(fullScreen)) {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0)))
+            window->showFullScreen();
+    }
 
     if (parser.isSet(screenshot)) {
         QTimer::singleShot(parser.value(screenshotDelay).toInt(), &app, [&] {
