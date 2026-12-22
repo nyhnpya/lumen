@@ -13,6 +13,16 @@ ComboBox {
     font.pixelSize: Theme.sizeSmall
     focusPolicy: Qt.StrongFocus
 
+    // Where it should stand, for a model that's a JS array rebuilt on every change (the hub's
+    // devices, many times a second while one pairs): bind this instead of currentIndex. A new model
+    // puts a ComboBox back on its first entry without its currentIndex binding noticing; this puts
+    // it back. -2: not used (currentIndex is the caller's).
+    property int shown: -2
+    onShownChanged: if (shown !== -2) currentIndex = shown
+    onModelChanged: if (shown !== -2) currentIndex = shown
+    onCountChanged: if (shown !== -2) currentIndex = shown
+    Component.onCompleted: if (shown !== -2) currentIndex = shown
+
     background: Rectangle {
         radius: height / 2
         color: Theme.raised

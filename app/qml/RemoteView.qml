@@ -128,11 +128,11 @@ Flickable {
                         model: view.devices
                         textRole: "name"
                         valueRole: "key"
-                        currentIndex: view.chosenIndex
+                        shown: view.chosenIndex
                         Accessible.name: "Which device the remote controls"
                         onActivated: index => {
                             remoteSettings.device = view.devices[index].key
-                            currentIndex = Qt.binding(() => view.chosenIndex)
+                            currentIndex = shown
                         }
                     }
                     Loader {
@@ -301,14 +301,14 @@ Flickable {
                 model: tv.t.apps
                 textRole: "name"
                 valueRole: "id"
-                currentIndex: showing
+                shown: showing
                 displayText: currentIndex >= 0 ? currentText : "Open an app…"
                 enabled: App.hub.connected && (tv.apple ? tv.live : tv.t.power === "on")
                 Accessible.name: "Open an app on " + tv.t.name
                 onActivated: index => {
                     App.hub.tvApp(tv.t.id, tv.t.apps[index].id)
                     // Back to what the TV reports, once it has switched.
-                    currentIndex = Qt.binding(() => apps.showing)
+                    currentIndex = shown
                 }
             }
 
