@@ -10,6 +10,8 @@ TapHandler {
     property Item field: parent
 
     acceptedDevices: PointerDevice.TouchScreen
+    // iPadOS selects by touch itself, with its own handles: this would fight it.
+    enabled: Qt.platform.os !== "ios"
     // Selecting runs on release, after the field's own press has placed the cursor.
     onTapped: (eventPoint, button) => {
         if (tapCount === 2) {

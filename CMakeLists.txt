@@ -20,5 +20,9 @@ add_subdirectory(src/core)
 add_subdirectory(src/sim)
 add_subdirectory(src/platform)
 add_subdirectory(app)
-add_subdirectory(tools)
-add_subdirectory(tests)
+
+# The tools and tests are programs for the Mac and Linux; on iOS each would be an app of its own.
+if(NOT IOS)
+    add_subdirectory(tools)
+    add_subdirectory(tests)
+endif()

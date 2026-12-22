@@ -15,19 +15,8 @@ Item {
 
     implicitWidth: 168
     implicitHeight: 156
-    opacity: !device.online ? 0.55 : dragger.active ? 0.5 : 1
+    opacity: !device.online ? 0.55 : dragger.busy ? 0.5 : 1
 
-    DragHandler {
-        id: dragger
-        target: null
-        enabled: tile.dragHost !== null && tile.device.online
-        // Once dragging, Home's scrolling can't take the pointer back.
-        grabPermissions: PointerHandler.CanTakeOverFromAnything
-        onActiveChanged: active ? tile.dragHost.beginDrag({ name: tile.device.label || tile.device.serial,
-                                                            serials: [tile.device.serial],
-                                                            color: tile.device.color, lit: tile.lit }, dragger)
-                                : tile.dragHost.endDrag()
-    }
     transform: Translate {
         y: area.containsMouse ? -2 : 0
         Behavior on y { NumberAnimation { duration: 200 } }
@@ -56,7 +45,18 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
+        pressAndHoldInterval: 500
         onClicked: tile.opened()
+    }
+
+    LookDrag {
+        id: dragger
+        host: tile.dragHost
+        tileArea: area
+        onTapped: tile.opened()
+        allowed: tile.device.online
+        what: () => ({ name: tile.device.label || tile.device.serial, serials: [tile.device.serial],
+                       color: tile.device.color, lit: tile.lit })
     }
 
     Orb {

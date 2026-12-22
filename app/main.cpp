@@ -1,3 +1,4 @@
+#include "Activity.h"
 #include "Config.h"
 #include "devices/DeviceListModel.h"
 #include "devices/DeviceManager.h"
@@ -20,6 +21,7 @@
 
 #include <QCommandLineParser>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
@@ -108,6 +110,24 @@ int main(int argc, char *argv[])
     lumen::HubLink hub(true, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                                  + QStringLiteral("/hub-qos.xml"));
     manager.setHub(&hub);
+#if defined(Q_OS_IOS)
+    // iPadOS pauses Lumen in the background. Back in front after more than a few seconds: open the
+    // hub link again. The log line is what `devicectl device process launch --console` shows.
+    QElapsedTimer away;
+    QObject::connect(&app, &QGuiApplication::applicationStateChanged, &hub,
+                     [&hub, &away](Qt::ApplicationState state) {
+                         if (state != Qt::ApplicationActive) {
+                             if (!away.isValid())
+                                 away.start();
+                         } else if (away.isValid()) {
+                             if (away.elapsed() > 5000)
+                                 hub.resume();
+                             away.invalidate();
+                         }
+                     });
+    QObject::connect(&hub, &lumen::HubLink::statusChanged, &hub,
+                     [&hub] { qInfo("hub: %s %s", qPrintable(hub.status()), qPrintable(hub.address())); });
+#endif
     lumen::HomeLocation homeLocation;   // for sunrise and sunset schedules, when asked
     // Lights found in earlier runs, so ones switched off at the wall still show in their rooms.
     lumen::KnownDevices known(&manager, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
@@ -168,6 +188,8 @@ int main(int argc, char *argv[])
     // Basic is the most restylable built-in style; all visuals come from Theme.qml.
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
+    lumen::Activity activity;
+
     QQmlApplicationEngine engine;
     if (QObject *backends = engine.singletonInstance<QObject *>("LumenApp", "App")) {
         backends->setProperty("config", QVariant::fromValue(&config));
@@ -187,6 +209,7 @@ int main(int argc, char *argv[])
         backends->setProperty("dock", QVariant::fromValue(&dock));
         backends->setProperty("hub", QVariant::fromValue(&hub));
         backends->setProperty("location", QVariant::fromValue(&homeLocation));
+        backends->setProperty("activity", QVariant::fromValue(&activity));
     }
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

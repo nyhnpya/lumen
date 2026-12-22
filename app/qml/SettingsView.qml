@@ -240,7 +240,9 @@ Flickable {
                         Layout.fillWidth: true
                         visible: App.hub.enabled
                         wrapMode: Text.Wrap
-                        text: "Lumen Home finds a wired hub by itself. If the hub is on Wi-Fi, give its address here."
+                        text: Qt.platform.os === "ios"
+                              ? "On iPhone and iPad, Lumen Home needs the hub's address to find it."
+                              : "Lumen Home finds a wired hub by itself. If the hub is on Wi-Fi, give its address here."
                         color: Theme.faint
                         font.family: Theme.fontBody
                         font.pixelSize: Theme.sizeMeta

@@ -56,12 +56,26 @@ message(STATUS "Lumen data model ${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
 
 # Lumen Hub over Nexus DDS, when the Nexus SDK (0.8 or later) is installed. Without it, HubBus_none
 # stands in and Lumen talks to the lights directly.
-find_package(nexus 0.8 QUIET)
+# On the iPad the hub is the only way to the lights, so Nexus is required: an iOS build of the SDK,
+# named with -Dnexus_DIR=<prefix>/lib/cmake/nexus (its nexus-gen is the Mac's, run while building).
+if(IOS)
+    find_package(nexus 0.8 REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+else()
+    find_package(nexus 0.8 QUIET)
+endif()
 if(nexus_FOUND)
     nexus_dds_generate(LUMEN_HOME_TYPES hub/home.idl)
     target_sources(lumen_core PRIVATE hub/HubBus.cpp ${LUMEN_HOME_TYPES})
     target_include_directories(lumen_core PRIVATE ${NEXUS_DDS_GEN_DIR})
     target_link_libraries(lumen_core PRIVATE nexus::dds)
+    # On iOS no library is loaded at run time: an SDK that has the DDS Security plugins as a static library (and
+    # the OpenSSL they use) has them linked in, and HubBus registers them before it joins.
+    if(IOS AND EXISTS "${nexus_DIR}/../../libnexus_security_static.a")
+        target_link_libraries(lumen_core PRIVATE "${nexus_DIR}/../../libnexus_security_static.a"
+                                                 "${nexus_DIR}/../../libnexus_crypto_ios.a")
+        target_compile_definitions(lumen_core PRIVATE LUMEN_STATIC_SECURITY=1)
+        message(STATUS "Lumen Hub: with DDS Security linked in")
+    endif()
     message(STATUS "Lumen Hub: with Nexus DDS ${nexus_VERSION}")
 else()
     target_sources(lumen_core PRIVATE hub/HubBus_none.cpp)

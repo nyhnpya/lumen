@@ -50,7 +50,7 @@ Item {
         anchors.margins: 16
         spacing: 12
 
-        // What a schedule on Lumen Hub does to this room next.
+        // What a schedule on Lumen Hub does to the room next.
         RowLayout {
             id: nextRow
             // Re-read each half minute, so a run that has passed gives way to the one after it.
@@ -58,10 +58,11 @@ Item {
             readonly property var next: (App.hub.schedules, App.nextForRoom(band.room, now))
             Timer { interval: 30000; running: true; repeat: true; onTriggered: nextRow.now = Date.now() }
 
-            visible: next !== null
             Layout.fillWidth: true
+            visible: next !== null
             spacing: 8
             Icon {
+                visible: nextRow.next !== null
                 size: 15
                 path: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0"
                 color: Theme.accent

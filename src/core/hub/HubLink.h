@@ -2,10 +2,12 @@
 
 #include "HubBus.h"
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -97,6 +99,10 @@ public:
     // `persistent`: settings from and to QSettings. `qosFile`: where the peer list is written.
     explicit HubLink(bool persistent, const QString &qosFile, QObject *parent = nullptr);
     ~HubLink() override;
+
+    // Open the link again: on iPad, after the app was paused in the background, when the hub has
+    // forgotten it (its lease is 100 s) and the sockets may not have survived.
+    void resume();
 
     bool available() const { return hub::Bus::available(); }
     bool enabled() const { return m_enabled; }
@@ -234,6 +240,12 @@ private:
 
     bool m_persistent;
     QString m_qosFile;
+    QString m_security;   // the DDS Security directory; empty: the domain is open
+    // With DDS Security, a participant whose handshake with the hub failed (a slow start, a lost packet) is kept
+    // out until it leaves: so when the hub hasn't been heard for kRejoinMs since joining, join again as a new one.
+    static constexpr int kRejoinMs = 120000;
+    QTimer m_rejoin;
+    QElapsedTimer m_looking;
     bool m_enabled = true;
     int m_domain = kDefaultDomain;
     QString m_address;

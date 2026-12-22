@@ -94,6 +94,10 @@ constexpr std::array<Config::Field, Config::KeyCount> kFields{ {
     { "auditRestartedMinutes", "Audit", "Restarted recently within", "min", 0, 10'080, 5, 60,
       "Lights that started up less than this long ago are flagged: a restart means it lost power (a switch, a "
       "power blip) or crashed. 0 turns the check off." },
+    { "returnHomeAfterS", "Screen", "Back to Home after", "s", 0, 3'600, 5, 30,
+      "With no touch, click, key or scroll for this long, Lumen closes the light drawer and shows Home. An "
+      "editor or other window that's open gets four times as long first, so work in it isn't lost to a "
+      "pause. 0 stays where you left it." },
 } };
 
 } // namespace

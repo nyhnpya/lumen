@@ -1,7 +1,11 @@
 #include "HomeLocation.h"
 
 #import <CoreLocation/CoreLocation.h>
+#include <TargetConditionals.h>
 #import <Foundation/Foundation.h>
+#if TARGET_OS_IOS
+#import <UIKit/UIKit.h>
+#endif
 
 // CoreLocation for this Mac's location, CLGeocoder for names: both answer on the main thread.
 
@@ -54,12 +58,25 @@ void reportPlacemark(lumen::HomeLocation *owner, CLLocation *location, CLPlacema
     if (!self.wanted)
         return;
     const CLAuthorizationStatus status = manager.authorizationStatus;
-    if (status == kCLAuthorizationStatusAuthorizedAlways)   // macOS has no "when in use" status
+#if TARGET_OS_IOS
+    const bool allowed = status == kCLAuthorizationStatusAuthorizedAlways || status == kCLAuthorizationStatusAuthorizedWhenInUse;
+#else
+    const bool allowed = status == kCLAuthorizationStatusAuthorizedAlways;   // macOS grants "when in use" as this
+#endif
+    if (allowed)
         [manager requestLocation];
     else if (status == kCLAuthorizationStatusDenied || status == kCLAuthorizationStatusRestricted) {
         self.wanted = NO;
+#if TARGET_OS_IOS
+        // "iPhone" or "iPad"
+        const QString device = QString::fromNSString([UIDevice currentDevice].model);
+        self.owner->fail(QStringLiteral("Lumen isn't allowed to see this %1's location. Turn it on in Settings › "
+                                        "Privacy & Security › Location Services, or type a city or ZIP.")
+                             .arg(device));
+#else
         self.owner->fail(QStringLiteral("Lumen isn't allowed to see this Mac's location. Turn it on in System "
                                         "Settings › Privacy & Security › Location Services, or type a city or ZIP."));
+#endif
     }
 }
 

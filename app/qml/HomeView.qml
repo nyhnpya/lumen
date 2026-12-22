@@ -4,7 +4,8 @@ import QtQuick.Layouts
 import QtCore
 import LumenApp
 
-// Lights: the lights' totals, "What's on now", then every room as a tile.
+// Lights: the lights' totals, then Rooms: every room as a card, glowing when its lights are on, with an On/Off button;
+// tapping one adjusts the room, its arrow shows its lights under its row.
 Flickable {
     id: view
 
@@ -20,7 +21,7 @@ Flickable {
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar {}
 
-    // From "What's on now": expand the room and bring its row into view.
+    // Expand the room and bring its row into view.
     function scrollToRoom(room) {
         if (!isExpanded(room))
             toggleExpanded(room)
@@ -103,24 +104,20 @@ Flickable {
             onClicked: view.openGroup("All lights", App.manager.allDevices())
         }
 
-        OnNowStrip {
-            Layout.fillWidth: true
-            onJumpTo: room => view.scrollToRoom(room)
-        }
-
-        // Rooms, as tiles. Expanding one opens its lights in a band under that row.
+        // Rooms: every room, in the same place whether it's on or off. Expanding one opens its lights in a
+        // band under that row.
         ColumnLayout {
             id: roomGrid
             Layout.fillWidth: true
             spacing: 12
 
             readonly property int gap: 12
-            readonly property int columns: view.narrow ? 2 : Math.max(1, Math.floor((width + gap) / (168 + gap)))
+            readonly property int columns: view.narrow ? 2 : Math.max(1, Math.floor((width + gap) / (220 + gap)))
             readonly property real cellWidth: (width - (columns - 1) * gap) / columns
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: view.roomList.length > 0
+                spacing: 8
                 Text {
                     text: "ROOMS"
                     color: Theme.muted
@@ -132,10 +129,25 @@ Flickable {
                 Item { Layout.fillWidth: true }
                 LumenButton {
                     kind: "ghost"
+                    visible: view.roomList.length > 0
                     readonly property bool anyOpen: view.roomList.some(r => view.isExpanded(r))
                     text: anyOpen ? "Collapse all" : "Expand all"
                     onClicked: view.setExpanded(anyOpen ? [] : view.roomList.map(r => r.groupId))
                 }
+                LumenButton {
+                    kind: "ghost"
+                    text: "Everything off"
+                    visible: App.rooms.onCount > 0
+                    onClicked: App.manager.setAllPower(false)
+                }
+            }
+
+            Text {
+                visible: view.roomList.length === 0
+                text: "Looking for lights on your network…"
+                color: Theme.faint
+                font.family: Theme.fontBody
+                font.pixelSize: Theme.sizeSmall
             }
 
             Repeater {
@@ -153,20 +165,20 @@ Flickable {
                     // follows the grid's width: once wide, it would never wrap again.
                     Item {
                         Layout.fillWidth: true
-                        implicitHeight: 156
+                        implicitHeight: 92
 
                         Row {
                             spacing: roomGrid.gap
                             Repeater {
                                 model: roomRow.rooms
-                                delegate: RoomTile {
+                                delegate: RoomCard {
                                     required property var modelData
                                     room: modelData
                                     expanded: view.isExpanded(modelData)
                                     width: roomGrid.cellWidth
-                                    height: 156
-                                    onOpened: view.openGroup(modelData.name, modelData.devices)
+                                    height: 92
                                     onToggled: view.toggleExpanded(modelData)
+                                    onAdjust: view.openGroup(modelData.name, modelData.devices)
                                     dragHost: view
                                 }
                             }
@@ -192,19 +204,21 @@ Flickable {
         }
     }
 
-    // Drag and drop: drag a light or room onto another to copy its look there. The tiles call
-    // these; `dragLook` is { name, serials, color, lit } while a drag is on.
+    // Drag and drop: drag a light or room onto another to copy its look there (on a touch screen,
+    // hold it first). The tiles' LookDrag calls these; `dragLook` is { name, serials, color, lit } while a drag is on.
     property var dragLook: null
-    property var dragHandler: null
-    function beginDrag(look, handler) {
+    property point dragPoint   // in the window
+    function beginDrag(look, point) {
+        dragPoint = point
         dragLook = look
-        dragHandler = handler
     }
-    function endDrag() {
-        if (dragLook)
+    function moveDrag(point) { dragPoint = point }
+    function endDrag(drop) {
+        if (dragLook && drop)
             dragChip.Drag.drop()   // the DropTarget under the pointer, if any, calls dropOn()
+        else if (dragLook)
+            dragChip.Drag.cancel()
         dragLook = null
-        dragHandler = null
     }
     function canDrop(serials) { return dragLook !== null && serials.some(s => !dragLook.serials.includes(s)) }
     function dropOn(serials, name) {
@@ -215,8 +229,9 @@ Flickable {
     // What's being dragged: a chip with the look's colour and name, under the pointer.
     Rectangle {
         id: dragChip
-        readonly property point at: view.dragHandler
-            ? view.contentItem.mapFromItem(null, view.dragHandler.centroid.scenePosition) : Qt.point(0, 0)
+        // contentY is named so the chip stays under the finger while the page scrolls under it.
+        readonly property point at: view.dragLook !== null && view.contentY !== undefined
+            ? view.contentItem.mapFromItem(null, view.dragPoint) : Qt.point(0, 0)
         visible: view.dragLook !== null
         z: 10
         x: at.x - 18
@@ -294,9 +309,15 @@ Flickable {
         category: "home"
         property string expandedRooms
     }
-    readonly property var expandedIds: homeSettings.expandedRooms ? homeSettings.expandedRooms.split(",") : []
+    // The page keeps its own list and saves it: Settings reads its file after the page is built without saying so,
+    // and a list bound to it showed rooms closed that it held open, so the first tap seemed to do nothing.
+    property var expandedIds: []
+    Component.onCompleted: expandedIds = homeSettings.expandedRooms ? homeSettings.expandedRooms.split(",") : []
     function isExpanded(room) { return expandedIds.includes(room.groupId) }
-    function setExpanded(ids) { homeSettings.expandedRooms = ids.join(",") }
+    function setExpanded(ids) {
+        expandedIds = ids
+        homeSettings.expandedRooms = ids.join(",")
+    }
     function toggleExpanded(room) {
         setExpanded(isExpanded(room) ? expandedIds.filter(id => id !== room.groupId) : expandedIds.concat([room.groupId]))
     }

@@ -14,3 +14,6 @@ rsvg-convert -w 256 -h 256 lumen.svg -o lumen.png
 rsvg-convert -w 18 -h 18 menubar.svg -o menubar.png
 rsvg-convert -w 36 -h 36 menubar.svg -o menubar@2x.png
 rm -rf "$(dirname "$set_dir")"
+# iPad: one 1024 px square, the tile alone and opaque, without its edge line (iPadOS rounds the corners itself).
+sed -e 's/viewBox="0 0 1024 1024"/viewBox="100 100 824 824"/' -e '/stroke="#ffffff"/d' lumen.svg \
+    | rsvg-convert -w 1024 -h 1024 -b '#0c0e14' -o ../ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png

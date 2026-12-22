@@ -2,9 +2,9 @@
 //
 // Vendor-neutral: nothing here is LIFX-specific. A device's maker and model are plain values
 // (manufacturer "LIFX", model "Downlight US"); its native identity (a LIFX serial, a Zigbee EUI-64,
-// a Matter node id) is just `hardware_id`. Everything the hub publishes is PERSISTENT with
-// KEEP_ALL history, served by the Nexus persistence service, and the hub reads its own topics
-// back at start (known devices, pending changes, specs).
+// a Matter node id) is just `hardware_id`. Everything the hub publishes is PERSISTENT, the newest
+// sample of each instance only (KEEP_LAST 1), served by the Nexus persistence service, and the hub
+// reads its own topics back at start (known devices, pending changes, specs).
 //
 // Topics: home_device, home_room, home_light_state, home_light_target (published by lumen-hub,
 // src/hub.c), home_place and home_schedule (src/automation.c); and from clients to the hub,

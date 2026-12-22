@@ -210,6 +210,7 @@ ColumnLayout {
         CopyButton { content: wizard.s.logText; label: "Copy log" }
         LumenButton {
             kind: "ghost"
+            visible: Qt.platform.os !== "ios"   // the iPad has no folders to show
             text: "Show log file"
             onClicked: Qt.openUrlExternally("file://" + wizard.s.logFile.substring(0, wizard.s.logFile.lastIndexOf("/")))
         }

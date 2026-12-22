@@ -440,6 +440,13 @@ public:
         // Where to write the participant QoS with the announce list: this host, the multicast group
         // and `peers` (Nexus reads QoS from a file). Empty: multicast only.
         std::string qosFile;
+        // DDS Security: the directory with this device's identity and the home's signed documents
+        // (ca_cert.pem, identity_cert.pem, identity_key.pem, governance.p7s, permissions.p7s), made by
+        // lumen-server's packaging/security/make-home-security.sh. Empty: the domain is open. Set, Lumen
+        // joins with it or not at all (and needs qosFile).
+        std::string security;
+        // The security plugin library's file, for an app that carries its own. Empty: the installed one.
+        std::string securityPlugin;
     };
 
     // Whether this build has Nexus.

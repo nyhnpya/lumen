@@ -60,6 +60,8 @@ public:
         AuditMissedPollsPercent,
         AuditMinPolls,
         AuditRestartedMinutes,
+        // Screen
+        ReturnHomeAfterS,
         KeyCount
     };
     Q_ENUM(Key)

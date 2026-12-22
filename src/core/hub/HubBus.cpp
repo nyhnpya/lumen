@@ -4,9 +4,19 @@
 #include "home.h"   // generated from home.idl by nexus-gen
 
 #include <algorithm>
+#if defined(LUMEN_STATIC_SECURITY)
+#include "dds/security/plugin_suite.h"
+#endif
 #include <atomic>
 #include <cstdio>
 #include <fstream>
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#define LUMEN_IOS TARGET_OS_IOS
+#else
+#define LUMEN_IOS 0
+#endif
 #include <memory>
 
 DATABUS_TYPE_NS(home, Device, id);
@@ -48,9 +58,68 @@ void copyText(char (&to)[N], const std::string &from)
     std::snprintf(to, N, "%s", from.c_str());
 }
 
+#if defined(LUMEN_STATIC_SECURITY)
+} // namespace
+// The DDS Security plugins linked in (iOS loads no library at run time): their factory, registered as the suite a
+// participant asks for, "builtin", before the first one joins.
+extern "C" DDS::Security::PluginSuiteFactory *nexus_security_plugin_suite_factory();
+namespace {
+bool registerSecurity(std::string *error)
+{
+    static const bool registered = [] {
+        DDS::Security::PluginSuiteFactory *const factory = nexus_security_plugin_suite_factory();
+        return factory != nullptr
+               && DDS::Security::register_plugin_suite(DDS::Security::BUILTIN_PLUGIN_SUITE_NAME, factory) == DDS::RETCODE_OK;
+    }();
+    if (!registered)
+        *error = "DDS Security: the plugins linked in couldn't be registered";
+    return registered;
+}
+#endif
+
+const char *const kSecurityFiles[] = { "ca_cert.pem", "identity_cert.pem", "identity_key.pem", "governance.p7s",
+                                       "permissions.p7s" };
+
+// Whether every DDS Security file in `dir` can be read; `why` names the first that can't.
+bool securityFilesOk(const std::string &dir, std::string *why)
+{
+    for (const char *name : kSecurityFiles) {
+        const std::string path = dir + "/" + name;
+        if (!std::ifstream(path).good()) {
+            *why = "DDS Security: can't read " + path;
+            return false;
+        }
+    }
+    return true;
+}
+
+// The participant's DDS Security: the built-in plugins, this device's identity, the home's documents.
+void writeSecurity(std::ofstream &out, const std::string &dir, const std::string &plugin)
+{
+    const auto element = [&out](const char *name, const std::string &value) {
+        out << "            <element><name>" << name << "</name><value>" << value << "</value></element>\n";
+    };
+    out << "        <property>\n"
+           "          <value>\n";
+    element("com.federateddesigns.nexus.security.plugin_suite", "builtin");
+    if (!plugin.empty()) {
+        element("com.federateddesigns.nexus.security.plugin_library", plugin);
+        element("com.federateddesigns.nexus.security.plugin_create_function", "nexus_security_plugin_suite_factory");
+    }
+    element("dds.sec.auth.identity_ca", "file:" + dir + "/ca_cert.pem");
+    element("dds.sec.auth.identity_certificate", "file:" + dir + "/identity_cert.pem");
+    element("dds.sec.auth.private_key", "file:" + dir + "/identity_key.pem");
+    element("dds.sec.access.permissions_ca", "file:" + dir + "/ca_cert.pem");
+    element("dds.sec.access.governance", "file:" + dir + "/governance.p7s");
+    element("dds.sec.access.permissions", "file:" + dir + "/permissions.p7s");
+    out << "          </value>\n"
+           "        </property>\n";
+}
+
 // The participant QoS that names where Lumen announces itself: this host, the multicast group, and
-// the hub's address.
-bool writeQos(const std::string &path, const std::vector<std::string> &peers)
+// the hub's address; and its DDS Security when `security` names a directory.
+bool writeQos(const std::string &path, const std::vector<std::string> &peers, const std::string &security,
+              const std::string &securityPlugin)
 {
     std::ofstream out(path, std::ios::trunc);
     out << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -60,13 +129,26 @@ bool writeQos(const std::string &path, const std::vector<std::string> &peers)
            "      <domain_participant_qos>\n"
            "        <discovery>\n"
            "          <initial_peers>\n"
-           "            <peer><address>127.0.0.1</address></peer>\n"
-           "            <peer><address>239.255.0.1</address></peer>\n";
+           "            <peer><address>127.0.0.1</address></peer>\n";
+#if !LUMEN_IOS
+    // On the iPad only with Apple's multicast entitlement; without it the hub's address is enough (the
+    // hub answers a new peer directly).
+    out << "            <peer><address>239.255.0.1</address></peer>\n";
+#endif
     for (const std::string &peer : peers)
         out << "            <peer><address>" << peer << "</address></peer>\n";
     out << "          </initial_peers>\n"
            "        </discovery>\n"
-           "      </domain_participant_qos>\n"
+           // Not 169.254.x (a cable to a Mac, or a missing DHCP lease) or 192.0.0.x (an iPhone's IPv4 over
+           // IPv6-only cellular): Nexus can list either first, and peers send discovery to the first, where
+           // it's lost (nexus_dds#487).
+           "        <transport>\n"
+           "          <ignored_interfaces><interface>169.254.</interface><interface>192.0.0.</interface>"
+           "</ignored_interfaces>\n"
+           "        </transport>\n";
+    if (!security.empty())
+        writeSecurity(out, security, securityPlugin);
+    out << "      </domain_participant_qos>\n"
            "    </qos_profile>\n"
            "  </qos_library>\n"
            "</dds>\n";
@@ -462,8 +544,19 @@ bool Bus::open(const Options &o, std::string *error)
     // The first topic to join creates the participant, with the participant QoS from its profile:
     // that's where the peers go. Endpoints have no section in the profile, so their QoS stays the
     // code's below. Without a file, Nexus's default: multicast only.
+#if defined(LUMEN_STATIC_SECURITY)
+    if (!o.security.empty() && !registerSecurity(error)) {
+        m.reset();
+        return false;
+    }
+#endif
+    if (!o.security.empty() && !securityFilesOk(o.security, error)) {
+        m.reset();   // never on the domain with less than was asked for
+        return false;
+    }
     if (!o.qosFile.empty()) {
-        if (!writeQos(o.qosFile, o.peers) || !m->devices.load_config(o.qosFile.c_str(), kProfile).ok()) {
+        if (!writeQos(o.qosFile, o.peers, o.security, o.securityPlugin)
+            || !m->devices.load_config(o.qosFile.c_str(), kProfile).ok()) {
             *error = "can't write the hub's peer list to " + o.qosFile;
             m.reset();
             return false;

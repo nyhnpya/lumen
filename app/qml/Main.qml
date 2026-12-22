@@ -22,6 +22,8 @@ ApplicationWindow {
     // Wall panel (--panel): a touch screen with no keyboard. An on-screen keyboard rises for text
     // fields, and More keeps the engineering tools folded away.
     property bool panel: false
+    // A touch screen: a wall panel, or an iPad (which brings its own keyboard).
+    readonly property bool touch: panel || Qt.platform.os === "ios"
     property alias section: rail.current
 
     AmbientLayer {
@@ -92,7 +94,7 @@ ApplicationWindow {
         }
         MoreView {
             narrow: window.narrow
-            panel: window.panel
+            panel: window.touch
             onOpenSection: index => rail.current = index
         }
         ScenesView {
@@ -131,6 +133,35 @@ ApplicationWindow {
     }
 
     Shortcut { sequence: "Escape"; enabled: drawer.opened; onActivated: drawer.close() }
+
+    // Back to Home when no one has touched Lumen for a while (Settings → Screen → Back to Home
+    // after; 0 never). The light drawer closes with it. An editor or any other popup that's open
+    // gets four times as long first, so a pause in the middle of an edit doesn't lose the work.
+    readonly property int homeAfterMs: App.config
+                                       ? (App.config.revision, App.config.value("returnHomeAfterS")) * 1000 : 30000
+    property double lastActive: Date.now()
+    Connections {
+        target: App.activity
+        function onActive() { window.lastActive = Date.now() }
+    }
+    Timer {
+        interval: 1000
+        repeat: true
+        running: window.homeAfterMs > 0 && App.activity !== null
+        onTriggered: window.returnHomeIfIdle()
+    }
+    function returnHomeIfIdle() {
+        const others = App.activity.openPopups(window, drawer)
+        const wait = others > 0 ? 4 * homeAfterMs : homeAfterMs
+        if (Date.now() - lastActive < wait)
+            return
+        const typing = window.activeFocusItem !== null && window.activeFocusItem.cursorVisible !== undefined
+        if (rail.current === 0 && !drawer.opened && others === 0 && !typing)
+            return
+        App.activity.closePopups(window)
+        views.forceActiveFocus()   // out of any text field: the on-screen keyboard goes away
+        rail.current = 0
+    }
 
     // Wall panel: the on-screen keyboard, over everything (popups included). While it's up, the
     // views and popups slide up just enough to keep the field being typed in above it. Popups live
@@ -201,20 +232,29 @@ ApplicationWindow {
     }
 
     property real trayClickedAt: 0
-    Platform.SystemTrayIcon {
-        id: tray
-        visible: true
-        icon.source: "qrc:/lumen/menubar.png"
-        icon.mask: true   // a template image, tinted by macOS for light and dark menu bars
-        tooltip: "Lumen Home"
-        onActivated: {
-            window.trayClickedAt = Date.now()
-            menuPanel.toggleUnder(tray.geometry)
+    // Not on an iPad: it has no menu bar, and a second window isn't for it.
+    Loader {
+        id: desktop
+        active: Qt.platform.os !== "ios"
+        readonly property bool panelShown: item !== null && item.menuPanel.visible
+        sourceComponent: Item {
+            readonly property alias menuPanel: menuPanel
+            Platform.SystemTrayIcon {
+                id: tray
+                visible: true
+                icon.source: "qrc:/lumen/menubar.png"
+                icon.mask: true   // a template image, tinted by macOS for light and dark menu bars
+                tooltip: "Lumen Home"
+                onActivated: {
+                    window.trayClickedAt = Date.now()
+                    menuPanel.toggleUnder(tray.geometry)
+                }
+            }
+            MenuBarPanel {
+                id: menuPanel
+                onOpenLumen: window.showWindow()
+            }
         }
-    }
-    MenuBarPanel {
-        id: menuPanel
-        onOpenLumen: window.showWindow()
     }
 
     // Clicking the Dock icon with the window closed: macOS reports Lumen active again. Wait a
@@ -230,7 +270,7 @@ ApplicationWindow {
         id: reopen
         interval: 250
         onTriggered: {
-            if (!window.visible && !menuPanel.visible && Date.now() - window.trayClickedAt > 800)
+            if (!window.visible && !desktop.panelShown && Date.now() - window.trayClickedAt > 800)
                 window.showWindow()
         }
     }

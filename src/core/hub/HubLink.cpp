@@ -1,5 +1,6 @@
 #include "HubLink.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -29,7 +30,27 @@ HubLink::HubLink(bool persistent, const QString &qosFile, QObject *parent)
         m_enabled = s.value(QStringLiteral("hub/enabled"), true).toBool();
         m_domain = s.value(QStringLiteral("hub/domain"), kDefaultDomain).toInt();
         m_address = s.value(QStringLiteral("hub/address")).toString();
+        m_security = s.value(QStringLiteral("hub/security")).toString();
     }
+    // DDS Security: the directory the settings name, or else `security` beside the QoS file (the app's data
+    // folder) when a device's files were put there.
+    if (m_security.isEmpty() && !m_qosFile.isEmpty()) {
+        const QString beside = QFileInfo(m_qosFile).absolutePath() + QStringLiteral("/security");
+        if (QFileInfo::exists(beside + QStringLiteral("/identity_cert.pem")))
+            m_security = beside;
+    }
+
+    m_rejoin.setInterval(30000);
+    connect(&m_rejoin, &QTimer::timeout, this, [this] {
+        if (m_present || !m_enabled || m_security.isEmpty() || !m_bus.isOpen())
+            m_looking.restart();
+        else if (m_looking.elapsed() >= kRejoinMs) {
+            qInfo("hub: not heard for %d s with DDS Security; joining again", kRejoinMs / 1000);
+            reopen();
+        }
+    });
+    m_rejoin.start();
+    m_looking.start();
 
     // Nexus calls this on its own threads; the records are read on ours. Bursts make one drain.
     m_bus.onActivity = [this] {
@@ -93,8 +114,14 @@ QString HubLink::status() const
     return m_present ? QStringLiteral("connected") : QStringLiteral("looking");
 }
 
+void HubLink::resume()
+{
+    reopen();
+}
+
 void HubLink::reopen()
 {
+    m_looking.restart();
     m_bus.close();
     m_devices.clear();
     m_rooms.clear();
@@ -122,10 +149,18 @@ void HubLink::reopen()
         o.participant = "lumen";
         // Multicast finds the hub on a wired network. The address is for a hub multicast doesn't
         // reach (one on Wi-Fi, most often): Lumen then announces itself to it directly.
-        if (!m_address.isEmpty()) {
+        if (!m_address.isEmpty())
             o.peers.push_back(m_address.toStdString());
+        if (!m_address.isEmpty() || !m_security.isEmpty())
             o.qosFile = m_qosFile.toStdString();
-        }
+        o.security = m_security.toStdString();
+#if defined(Q_OS_MACOS)
+        // An installed Lumen Home carries its security plugin; a development build finds Nexus's in /usr/local/lib.
+        const QString plugin = QCoreApplication::applicationDirPath()
+                               + QStringLiteral("/../Frameworks/libnexus_security.dylib");
+        if (QFileInfo::exists(plugin))
+            o.securityPlugin = QFileInfo(plugin).canonicalFilePath().toStdString();
+#endif
         QDir().mkpath(QFileInfo(m_qosFile).absolutePath());
         std::string error;
         if (!m_bus.open(o, &error))
