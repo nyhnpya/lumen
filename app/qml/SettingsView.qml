@@ -29,6 +29,24 @@ Flickable {
     readonly property int revision: App.config.revision
     function current(key) { return revision, App.config.value(key) }
 
+    // Lumen Hub's own settings, as the hub describes them, grouped as it groups them.
+    readonly property var hubFields: App.hub.connected ? App.hub.hubSettings : []
+    readonly property var hubGroups: {
+        const seen = []
+        for (const f of hubFields)
+            if (!seen.includes(f.group))
+                seen.push(f.group)
+        return seen
+    }
+    // "5000 ms", "on", "smtp.gmail.com", "(none)": a hub setting's value in words.
+    function hubWords(f, v) {
+        if (f.kind === "switch")
+            return v ? "on" : "off"
+        if (f.kind === "number")
+            return v + (f.unit ? " " + f.unit : "")
+        return v === "" ? "(none)" : v
+    }
+
     ColumnLayout {
         id: column
         width: Math.min(view.width - 2 * (view.narrow ? Theme.gutterNarrow : Theme.gutter), 860)
@@ -185,9 +203,13 @@ Flickable {
                         wrapMode: Text.Wrap
                         visible: App.hub.enabled
                         text: App.hub.status === "connected"
-                              ? (App.manager.viaHub ? "Connected. Lumen Home is going through the hub (" + App.hub.deviceCount + " lights)."
-                                                    : "Connected. Waiting for the hub's lights…")
+                              ? (App.manager.viaHub ? (App.hub.viaRelay
+                                                       ? "Connected through the relay at " + App.hub.relay + ". Lumen Home is going through the hub (" + App.hub.deviceCount + " lights)."
+                                                       : "Connected. Lumen Home is going through the hub (" + App.hub.deviceCount + " lights).")
+                                                    : (App.hub.viaRelay ? "Connected to the relay at " + App.hub.relay + ". Waiting for the hub's lights…"
+                                                                        : "Connected. Waiting for the hub's lights…"))
                               : App.hub.status === "error" ? "Can't join the hub's domain: " + App.hub.error
+                              : App.hub.viaRelay ? "Looking for the hub through the relay at " + App.hub.relay + " (domain " + App.hub.relayDomain + ")…"
                               : "Looking for the hub on domain " + App.hub.domain + "… Lumen Home talks to the lights directly meanwhile."
                         color: App.hub.status === "connected" ? Theme.ok : App.hub.status === "error" ? Theme.crit : Theme.muted
                         font.family: Theme.fontBody
@@ -235,6 +257,35 @@ Flickable {
                             onEditingFinished: App.hub.address = text
                             Accessible.name: "Lumen Hub address"
                         }
+                    }
+                    // Away from home: a Nexus Relay, which the hub's domain and address above give way to.
+                    Text {
+                        visible: App.hub.enabled
+                        text: "Relay, away from home"
+                        color: Theme.muted
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
+                    }
+                    LumenField {
+                        Layout.fillWidth: true
+                        visible: App.hub.enabled
+                        text: App.hub.relay
+                        placeholderText: "address:port, e.g. 203.0.113.7:7600. Empty: none"
+                        onEditingFinished: App.hub.relay = text
+                        Accessible.name: "Relay address and port"
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: App.hub.enabled
+                        wrapMode: Text.Wrap
+                        text: App.hub.viaRelay
+                              ? "With a relay, Lumen Home reaches the hub through it on domain " + App.hub.relayDomain
+                                + ", and the domain and hub address above are not used. Clear it to go to the hub directly."
+                              : App.hub.relayError !== "" ? App.hub.relayError + " Lumen isn't using it."
+                              : "From outside your home, give the address and port of a Nexus Relay that carries the hub's domain."
+                        color: App.hub.relay !== "" && !App.hub.viaRelay ? Theme.crit : Theme.faint
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeMeta
                     }
                     Text {
                         Layout.fillWidth: true
@@ -555,6 +606,211 @@ Flickable {
                                             opacity: row.changed ? 1 : 0
                                             enabled: row.changed
                                             onClicked: App.config.reset(row.modelData.key)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Lumen Hub's settings: kept on the hub, the same on every screen. Each row from the hub's own
+        // description of it; a change goes to the hub, which checks it and shows what it settled on.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: view.hubFields.length > 0
+            spacing: 28
+
+            Column {
+                Layout.fillWidth: true
+                spacing: 4
+                Text {
+                    text: "KEPT ON LUMEN HUB · THE SAME ON EVERY SCREEN"
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.letterSpacing: 1.4
+                }
+                Text {
+                    text: "Hub settings"
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: view.narrow ? 28 : Theme.sizeH1 - 8
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: -0.6
+                }
+                Text {
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    text: "How Lumen Hub itself runs. The hub checks each change; most apply at once, the rest when "
+                          + "the hub next starts. Its passwords and pairings stay on the hub and aren't shown here."
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                }
+            }
+
+            Repeater {
+                model: view.hubGroups
+                delegate: ColumnLayout {
+                    id: hubGroup
+                    required property string modelData
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Text {
+                        text: hubGroup.modelData
+                        color: Theme.text
+                        font.family: Theme.fontDisplay
+                        font.pixelSize: Theme.sizeH2
+                        font.weight: Font.DemiBold
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: hubRows.implicitHeight
+                        radius: Theme.radiusLg
+                        color: Theme.alpha(Theme.surface, 0.92)
+                        border.color: Theme.line
+
+                        Column {
+                            id: hubRows
+                            width: parent.width
+
+                            Repeater {
+                                model: view.hubFields.filter(f => f.group === hubGroup.modelData)
+                                delegate: Item {
+                                    id: hubRow
+                                    required property var modelData
+                                    required property int index
+                                    readonly property var f: modelData
+                                    readonly property bool learned: f.applies === "learned"
+                                    readonly property bool changed: !learned && f.value !== f.defaultValue
+                                    width: hubRows.width
+                                    height: hubLayout.implicitHeight + 32
+
+                                    Rectangle {
+                                        visible: hubRow.index > 0
+                                        width: parent.width - 36
+                                        x: 18
+                                        height: 1
+                                        color: Theme.line
+                                    }
+
+                                    GridLayout {
+                                        id: hubLayout
+                                        x: 18
+                                        y: 16
+                                        width: parent.width - 36
+                                        columns: view.narrow ? 1 : 2
+                                        columnSpacing: 24
+                                        rowSpacing: 10
+
+                                        Column {
+                                            Layout.fillWidth: true
+                                            spacing: 3
+                                            Text {
+                                                width: parent.width
+                                                text: hubRow.f.label
+                                                color: Theme.text
+                                                font.family: Theme.fontBody
+                                                font.pixelSize: Theme.sizeBody
+                                                font.weight: Font.DemiBold
+                                            }
+                                            Text {
+                                                width: parent.width
+                                                wrapMode: Text.Wrap
+                                                text: hubRow.f.help
+                                                color: Theme.muted
+                                                font.family: Theme.fontBody
+                                                font.pixelSize: Theme.sizeSmall
+                                            }
+                                            Text {
+                                                width: parent.width
+                                                visible: !hubRow.learned
+                                                wrapMode: Text.Wrap
+                                                text: "Default " + view.hubWords(hubRow.f, hubRow.f.defaultValue)
+                                                      + (hubRow.f.kind === "number" ? " · range " + hubRow.f.min + "–" + hubRow.f.max : "")
+                                                      + (hubRow.f.applies === "nextStart" ? " · at the hub's next start" : "")
+                                                color: Theme.faint
+                                                font.family: Theme.fontMono
+                                                font.pixelSize: 11
+                                            }
+                                            Text {
+                                                width: parent.width
+                                                visible: hubRow.f.error !== ""
+                                                wrapMode: Text.Wrap
+                                                text: "The hub didn't take the last change: " + hubRow.f.error
+                                                color: Theme.crit
+                                                font.family: Theme.fontBody
+                                                font.pixelSize: Theme.sizeSmall
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.alignment: Qt.AlignTop | (view.narrow ? Qt.AlignLeft : Qt.AlignRight)
+                                            spacing: 10
+
+                                            // Learned from the device: shown as it is.
+                                            Text {
+                                                visible: hubRow.learned
+                                                text: view.hubWords(hubRow.f, hubRow.f.value)
+                                                color: Theme.muted
+                                                font.family: Theme.fontBody
+                                                font.pixelSize: Theme.sizeSmall
+                                            }
+                                            NumberField {
+                                                visible: !hubRow.learned && hubRow.f.kind === "number"
+                                                value: hubRow.f.kind === "number" ? hubRow.f.value : 0
+                                                from: hubRow.f.min
+                                                to: hubRow.f.max
+                                                step: Math.max(1, hubRow.f.step)
+                                                onEdited: v => App.hub.setHubSetting(hubRow.f.name, v)
+                                                Accessible.name: hubRow.f.label
+                                            }
+                                            Text {
+                                                visible: !hubRow.learned && hubRow.f.kind === "number"
+                                                Layout.preferredWidth: 88
+                                                text: hubRow.f.unit
+                                                color: Theme.muted
+                                                font.family: Theme.fontBody
+                                                font.pixelSize: Theme.sizeSmall
+                                                elide: Text.ElideRight
+                                            }
+                                            GlowSwitch {
+                                                visible: !hubRow.learned && hubRow.f.kind === "switch"
+                                                checked: hubRow.f.kind === "switch" && hubRow.f.value
+                                                onClicked: App.hub.setHubSetting(hubRow.f.name, !hubRow.f.value)
+                                                Accessible.name: hubRow.f.label
+                                            }
+                                            LumenCombo {
+                                                visible: !hubRow.learned && hubRow.f.kind === "text" && hubRow.f.choices.length > 0
+                                                model: hubRow.f.choices
+                                                shown: Math.max(0, hubRow.f.choices.indexOf(hubRow.f.value))
+                                                onActivated: index => {
+                                                    App.hub.setHubSetting(hubRow.f.name, hubRow.f.choices[index])
+                                                    currentIndex = shown
+                                                }
+                                                Accessible.name: hubRow.f.label
+                                            }
+                                            LumenField {
+                                                visible: !hubRow.learned && hubRow.f.kind === "text" && hubRow.f.choices.length === 0
+                                                Layout.preferredWidth: view.narrow ? 260 : 300
+                                                text: hubRow.f.kind === "text" ? hubRow.f.value : ""
+                                                placeholderText: hubRow.f.defaultValue !== "" ? hubRow.f.defaultValue : "(none)"
+                                                onEditingFinished: if (text.trim() !== hubRow.f.value) App.hub.setHubSetting(hubRow.f.name, text)
+                                                Accessible.name: hubRow.f.label
+                                            }
+                                            LumenButton {
+                                                visible: !hubRow.learned
+                                                kind: "ghost"
+                                                text: "Reset"
+                                                opacity: hubRow.changed ? 1 : 0
+                                                enabled: hubRow.changed
+                                                onClicked: App.hub.setHubSetting(hubRow.f.name, hubRow.f.defaultValue)
+                                            }
                                         }
                                     }
                                 }

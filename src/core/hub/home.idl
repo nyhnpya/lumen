@@ -2,9 +2,18 @@
 //
 // Vendor-neutral: nothing here is LIFX-specific. A device's maker and model are plain values
 // (manufacturer "LIFX", model "Downlight US"); its native identity (a LIFX serial, a Zigbee EUI-64,
-// a Matter node id) is just `hardware_id`. Everything the hub publishes is PERSISTENT, the newest
-// sample of each instance only (KEEP_LAST 1), served by the Nexus persistence service, and the hub
-// reads its own topics back at start (known devices, pending changes, specs).
+// a Matter node id) is just `hardware_id`.
+//
+// Configuration and state (model 2.5). What the household set up is configuration: PERSISTENT, the
+// newest sample of each instance only (DURABILITY_SERVICE KEEP_LAST 1), kept by the Nexus persistence
+// service, and the hub reads it back from there at start and keeps no other copy: home_device and
+// home_room, home_place, home_schedule, home_scene, home_light_group, home_light_hold, home_av_link,
+// home_timer, home_weather_area, home_known_computer and home_hub_setting. What the hardware says is
+// state: published by the hub while it runs (TRANSIENT_LOCAL, the newest of each instance) and never
+// stored, so it goes with the hub: home_light_state, home_light_target, home_av_receiver,
+// home_thermostat, home_tv, home_energy, home_energy_history, home_watch, home_model, home_weather,
+// home_weather_search and home_computer. A reader asks for TRANSIENT_LOCAL, which both kinds of
+// writer meet.
 //
 // Topics: home_device, home_room, home_light_state, home_light_target (published by lumen-hub,
 // src/hub.c), home_place and home_schedule (src/automation.c); and from clients to the hub,
@@ -12,15 +21,18 @@
 // (published by lumen-hub, src/receiver.c) and home_av_command (from clients). Thermostats:
 // home_thermostat (src/nest.c) and home_thermostat_command. TVs: home_tv (src/tv.c, a Samsung, and
 // src/appletv.c, an Apple TV) and home_tv_command. Energy: home_energy (src/energy.c). Weather:
-// home_weather (src/weather.c), one instance per area, and home_weather_command from clients. Those
-// two change often, so the persistence service keeps only the newest sample of each instance
-// (DURABILITY_SERVICE KEEP_LAST 1); the hub reads its weather areas back at start. And
-// home_weather_search, each client's last place search: TRANSIENT_LOCAL, the latest only, not kept.
-// Computers: home_computer_report from Lumen Agent (agent/) on each computer, every few seconds,
-// with an AUTOMATIC liveliness lease; home_computer, the hub's record of each (src/computers.c),
-// kept like the weather and marked missing when its agent goes quiet; home_computer_command.
-// Timers: home_timer (src/timers.c), kept like the weather while each runs, disposed when it's
-// cancelled or done; home_timer_command from clients.
+// home_weather_area (src/weather.c), the areas the household added, and home_weather, each area's
+// weather as last fetched; home_weather_command from clients; and home_weather_search, each client's
+// last place search. Computers: home_computer_report from Lumen Agent (agent/) on each computer, every
+// few seconds, with an AUTOMATIC liveliness lease; home_known_computer, the computers the hub knows
+// (src/computers.c); home_computer, each one's last report and whether its agent is there, marked
+// missing when it goes quiet; home_computer_command. Timers: home_timer (src/timers.c), while each
+// runs, disposed when it's cancelled or done; home_timer_command from clients. Light groups:
+// home_light_group (src/groups.c) and home_light_group_command from clients. Holds: home_light_hold
+// (src/holds.c), what a scene or group turned on, and home_light_hold_command from clients. Energy
+// history: home_energy_history (src/energy.c), the day, week and month by kind, for charts. The hub's
+// own settings: home_hub_setting (src/settings.c), each with what an app needs to show and check it, and
+// home_hub_setting_command from clients (model 2.6).
 // DeviceSpec, PowerModel, PowerSample and EnergyHour are next.
 //
 // Ids: a LIFX light is "lifx-" and its serial in hex ("lifx-d073d5123456"); a LIFX group (room)
@@ -29,7 +41,7 @@
 // Units: brightness and saturation 0-1, hue degrees 0-360, colour temperature kelvin, power
 // watts, energy watt-hours, times milliseconds since the Unix epoch (UTC).
 //
-// Versioning. MODEL_VERSION 2.1
+// Versioning. MODEL_VERSION 2.6
 // (that line is read by the hub's and the apps' builds; the hub publishes it on home_model.)
 // Every struct is @mutable, each member numbered with @id: a reader skips members it doesn't know
 // and leaves ones it lacks at their defaults, so the model grows without breaking older apps, the
@@ -54,7 +66,9 @@ module home
         DEVICE_OTHER
     };
 
-    // A device the hub knows. Published when any of it changes; the timestamps alone don't count.
+    // A device the hub knows: configuration. Published when any of it changes; the timestamps alone
+    // don't count, so `last_seen` is as of the sample (what a light is doing, and when it last
+    // answered, is LightState).
     @mutable
     struct Device
     {
@@ -334,6 +348,88 @@ module home
         @id(4) sequence<string<64>, 32> rooms; // Room.ids, for SCENE_CAPTURE
     };
 
+    // ---- Light groups ---------------------------------------------------------------------------
+
+    // A group of lights the household names ("Downstairs"): any lights, from any rooms, switched and
+    // set together. Not a look, as a scene is: it holds no colours, only which lights. The hub keeps
+    // them and publishes each; clients keep no copy. Model 2.2.
+    @mutable
+    struct LightGroup
+    {
+        @id(1) @key string<64> id;
+        @id(2) string<64> name;
+        @id(3) sequence<string<64>, 128> lights;   // Device.ids
+        @id(4) long long created;              // ms
+        @id(5) long long modified;             // ms
+    };
+
+    enum LightGroupAction
+    {
+        GROUP_PUT,                      // add or replace `group` whole
+        GROUP_REMOVE,                   // remove `group.id`
+        GROUP_ON,                       // switch `group.id`'s lights on
+        GROUP_OFF                       // switch them all off (a group is a switch; only a scene
+                                        // puts lights back as they were)
+    };
+
+    // A client asking for a group to be added, changed or removed. An event; the outcome is the
+    // LightGroup topic.
+    @mutable
+    struct LightGroupCommand
+    {
+        @id(1) string<64> client;
+        @id(2) LightGroupAction action;
+        @id(3) LightGroup group;
+    };
+
+    // ---- Holds -----------------------------------------------------------------------------------
+
+    // One light a hold still holds: what the scene set on it, and how it was before, in the same
+    // fields (`set_look.fields`). Turning the scene off puts `was_look` back. Model 2.4.
+    @mutable
+    struct HeldLight
+    {
+        @id(1) string<64> device_id;           // Device.id
+        @id(2) SceneLight set_look;
+        @id(3) SceneLight was_look;
+    };
+
+    // A scene that's on: the lights it changed and still holds, so turning it off puts each back as
+    // it was (kind "group" is kept for a hold from build 32, but groups no longer take one). A light someone changes since is let go (theirs now); the hold ends when it's
+    // turned off or holds no light. One instance per scene or group, published while it holds, then
+    // disposed. Model 2.2. Model 2.4 adds the fade and each light's looks, so the hub reads a hold
+    // back from the persistence service whole.
+    @mutable
+    struct LightHold
+    {
+        @id(1) @key string<64> id;             // "scene:<Scene.id>" or "group:<LightGroup.id>"
+        @id(2) string<8> kind;                 // "scene" or "group"
+        @id(3) string<64> source_id;           // the Scene.id or LightGroup.id
+        @id(4) string<64> name;
+        @id(5) sequence<string<64>, 128> lights;   // Device.ids it still holds
+        @id(6) long long since;                // ms, when turned on
+        @id(7) long fade_ms;                   // for putting the lights back; -1: the hub's default fade
+        @id(8) sequence<HeldLight, 128> held;  // the same lights, in the same order, with their looks
+    };
+
+    enum LightHoldAction
+    {
+        HOLD_TAKE,                      // a scene is about to be applied by the client: note how its
+                                        // lights are first (kind "scene", source_id its Scene.id)
+        HOLD_RELEASE                    // turn it off: put its lights back as they were
+    };
+
+    // A client turning a scene off, or saying it's about to apply one. An event; the outcome is the
+    // LightHold topic and the lights' own.
+    @mutable
+    struct LightHoldCommand
+    {
+        @id(1) string<64> client;
+        @id(2) LightHoldAction action;
+        @id(3) string<8> kind;                 // "scene" or "group"
+        @id(4) string<64> source_id;
+    };
+
     // ---- Audio and video -----------------------------------------------------------------------
 
     // One of a receiver's inputs: the receiver's code for it and the name set on the receiver.
@@ -533,7 +629,7 @@ module home
     };
 
     // The whole home's energy: now, today, this month, and month by month. Republished as it
-    // changes, at most every few seconds; the persistence service keeps only the newest.
+    // changes, at most every few seconds; state, the newest only (the hub keeps its own count).
     @mutable
     struct EnergySummary
     {
@@ -544,6 +640,130 @@ module home
         @id(5) sequence<EnergyUse, 128> devices;   // most used this month first
         @id(6) sequence<EnergyMonth, 12> months;   // the last 12, oldest first; this month last
         @id(7) long long updated;              // ms
+    };
+
+    // ---- Energy history (2.2) -------------------------------------------------------------------
+
+    // One kind's use in a period: "light", "tv", "appletv", "receiver", "climate", "computer"…
+    @mutable
+    struct EnergyKindUse
+    {
+        @id(1) string<16> kind;
+        @id(2) float wh;
+    };
+
+    // An hour's or a day's use, by kind.
+    @mutable
+    struct EnergyPeriod
+    {
+        @id(1) long long start;                // ms
+        @id(2) float wh;                       // every device
+        @id(3) sequence<EnergyKindUse, 12> kinds;
+    };
+
+    // home_energy_history: the home's use over time, for charts. Three instances: "day", the last 24
+    // hours by hour; "week", the last 7 days by day; "month", the last 30 days by day; the current
+    // hour or day so far last. Republished every few minutes; the newest of each kept.
+    @mutable
+    struct EnergyHistory
+    {
+        @id(1) @key string<8> range;           // "day", "week" or "month"
+        @id(2) string<8> by;                   // "hour" or "day"
+        @id(3) sequence<EnergyPeriod, 48> periods;   // oldest first
+        @id(4) long long updated;              // ms
+    };
+
+    // ---- Engineering: the AV wiring ------------------------------------------------------------
+
+    // How the house is built, not what it's doing: one device's output goes into another's input
+    // (the Living Room Apple TV into the Denon's SAT/CBL, the Denon into the 65" TV). A device that
+    // feeds others and is fed by none is a source; following its links reaches its screen. Devices
+    // are the hub's ids (Tv.id, AvReceiver.id). Kept on the hub; clients add, change and remove
+    // links. Model 2.3.
+    @mutable
+    struct AvLink
+    {
+        @id(1) @key string<64> id;
+        @id(2) string<64> from_device;
+        @id(3) string<32> from_port;           // "HDMI out"; "" the only one
+        @id(4) string<64> to_device;
+        @id(5) string<32> to_input;            // a receiver's input code ("SAT/CBL"), a Samsung's
+                                               // ("HDMI"); "" it picks it itself (HDMI-CEC)
+        @id(6) string<8> signal;               // "av", "video" or "audio"
+    };
+
+    enum AvLinkAction
+    {
+        AV_LINK_PUT,                    // add or replace `link` whole
+        AV_LINK_REMOVE                  // remove `link.id`
+    };
+
+    // A client changing the wiring. An event; the outcome is the AvLink topic.
+    @mutable
+    struct AvLinkCommand
+    {
+        @id(1) string<64> client;
+        @id(2) AvLinkAction action;
+        @id(3) AvLink link;
+    };
+
+    // ---- Operational: watching ----------------------------------------------------------------
+
+    // One part of a watch, as it reports now.
+    @mutable
+    struct WatchPart
+    {
+        @id(1) string<64> device;              // Tv.id or AvReceiver.id
+        @id(2) string<64> name;
+        @id(3) string<16> role;                // "source", "sound" (a receiver on the way),
+                                               // "between", "screen"
+        @id(4) string<16> kind;                // "appletv", "samsung", "receiver", "" unknown
+        @id(5) string<32> input;               // the input it's fed on, from the wiring
+        @id(6) boolean ready;                  // doing its part now
+        @id(7) string<48> state;               // in words: "awake", "standby", "on CBL/SAT, not SAT/CBL"…
+    };
+
+    // Something to watch: a source in the wiring (named for it, "Living Room"), the screen its
+    // picture reaches, and what makes the sound (a receiver on the way, else the screen). One
+    // instance per source, worked out from what its parts report, never from what was asked;
+    // disposed when the wiring no longer makes it. Model 2.3.
+    @mutable
+    struct Watch
+    {
+        @id(1) @key string<64> id;             // "watch-" and the source's id
+        @id(2) string<64> name;
+        @id(3) string<64> source;
+        @id(4) string<64> screen;
+        @id(5) string<64> sound;
+        @id(6) string<8> state;                // "on" (every part ready), "off" (none), "partly"
+        @id(7) sequence<WatchPart, 8> parts;   // the source first, the screen last
+        @id(8) boolean volume_known;           // the sound part reports its volume (a receiver)
+        @id(9) float volume;                   // as the receiver shows it (42.5)
+        @id(10) float max_volume;
+        @id(11) boolean muted;
+    };
+
+    enum WatchAction
+    {
+        WATCH_ON,                       // every part on (the receiver to its input)
+        WATCH_OFF,                      // every part off (a receiver on another input stays on)
+        WATCH_VOLUME,                   // `volume`, on the sound part
+        WATCH_STEP,                     // `step` (+1 up, -1 down), on the sound part
+        WATCH_MUTE,                     // `mute`, on the sound part
+        WATCH_KEY                       // `key` to the source (volumeUp, volumeDown, mute: the sound)
+    };
+
+    // Someone watching asks the watch, not its parts. An event; the outcome is the Watch topic.
+    @mutable
+    struct WatchCommand
+    {
+        @id(1) string<64> client;
+        @id(2) string<64> watch_id;
+        @id(3) WatchAction action;
+        @id(4) float volume;
+        @id(5) long step;
+        @id(6) boolean mute;
+        @id(7) string<32> key;
     };
 
     // ---- Weather ------------------------------------------------------------------------------
@@ -572,7 +792,8 @@ module home
     };
 
     // An area's weather: the home's own (id "home", from its Place) or one the household added.
-    // Fetched by the hub from Open-Meteo every few minutes; disposed when the area is removed.
+    // Fetched by the hub from Open-Meteo every few minutes; disposed when the area is removed. State:
+    // the area itself is configuration, on WeatherArea; this carries it too, for readers before 2.5.
     @mutable
     struct Weather
     {
@@ -597,6 +818,22 @@ module home
         @id(19) sequence<WeatherDay, 7> days;       // today first
         @id(20) long long updated;              // ms; 0 until the first fetch
         @id(21) string<160> error;              // the last fetch's failure; "" when it worked
+    };
+
+    // An area the household set up (model 2.5): configuration, kept by the persistence service, and
+    // what the hub fetches the weather of. The home's own (id "home") follows the Place. Published
+    // when it's added, moved or renamed, not as its weather changes; disposed when it's removed.
+    @mutable
+    struct WeatherArea
+    {
+        @id(1) @key string<16> id;             // "home", or "w" and a number
+        @id(2) string<64> name;                // "Honolulu"
+        @id(3) string<64> region;              // "Hawaii, United States"
+        @id(4) double latitude;
+        @id(5) double longitude;
+        @id(6) string<48> time_zone;           // IANA
+        @id(7) long order;                     // place in the list; the home's is 0
+        @id(8) boolean is_home;
     };
 
     enum WeatherAction
@@ -672,9 +909,9 @@ module home
         @id(15) long long sent_at;              // ms
     };
 
-    // The hub's record of a computer: its last report, and whether its agent is there. Kept by the
-    // persistence service (the newest of each); a computer whose agent stops stays, missing, until
-    // it's forgotten.
+    // The hub's record of a computer: its last report, and whether its agent is there. State: who the
+    // computer is, the configuration, is KnownComputer. A computer whose agent stops stays, missing,
+    // until it's forgotten.
     @mutable
     struct Computer
     {
@@ -695,6 +932,28 @@ module home
         @id(15) boolean present;                // its agent is reporting
         @id(16) long long first_seen;           // ms
         @id(17) long long last_seen;            // ms, its last report
+    };
+
+    // A computer the hub knows (model 2.5): configuration, kept by the persistence service, so one
+    // whose agent has stopped is still shown, missing, after the hub restarts. Published when one is
+    // added, when what it is changes (name, model, OS, address, the agent's version, how its watts
+    // are found), and when it goes missing or comes back, not on every report; disposed when it's
+    // forgotten.
+    @mutable
+    struct KnownComputer
+    {
+        @id(1) @key string<48> id;             // ComputerReport.id
+        @id(2) string<64> name;
+        @id(3) string<96> model;
+        @id(4) string<96> os;
+        @id(5) string<48> address;
+        @id(6) string<24> version;
+        @id(7) boolean measured;               // its watts read from a sensor, not estimated
+        @id(8) string<160> source;             // how the watts are found
+        @id(9) long report_ms;                 // how often its agent reports
+        @id(10) long long first_seen;          // ms
+        @id(11) long long last_seen;           // ms, its last report as of this sample: when it went
+                                               // missing, or came back
     };
 
     enum ComputerAction
@@ -745,7 +1004,7 @@ module home
     };
 
     // A countdown timer, the home's: every screen shows it and any can pause, add to or stop it.
-    // Kept like the weather (the newest of each) so it outlives a restart; disposed once it's
+    // Configuration, kept by the persistence service so it outlives a restart; disposed once it's
     // cancelled or dismissed.
     @mutable
     struct Timer
@@ -782,10 +1041,69 @@ module home
         @id(5) long long duration_ms;
     };
 
+    // ---- The hub's settings (2.6) ---------------------------------------------------------------
+
+    enum HubSettingKind
+    {
+        SETTING_NUMBER,                 // `number`, from `min` to `max`
+        SETTING_TEXT,                   // `text`; one of `choices` when it has any
+        SETTING_SWITCH                  // `number`: 1 on, 0 off
+    };
+
+    enum HubSettingApplies
+    {
+        SETTING_NOW,                    // the hub uses a change at once
+        SETTING_NEXT_START,             // from the hub's next start
+        SETTING_LEARNED                 // the hub learns it from the device: shown, not changed
+    };
+
+    // One of the hub's settings (a timing, an address, a TV's MAC, the mail account's server): its
+    // value, and what an app needs to show and check it, as the apps' own settings are described
+    // (a label, a unit, a range, a default, help). Configuration, kept by the persistence service;
+    // the hub reads the values back at start and publishes every one again with its description.
+    // Names: "pollIntervalMs" for the hub's own; "tv.<Tv.id>.mac", "appletv.<Tv.id>.tv",
+    // "mail.server" for a device's or the mail account's. Secrets (a TV's token, an Apple TV's
+    // keys, the mail password) are never here, and neither is what the hub needs before it's on
+    // the bus (the DDS timings, how long to wait for this at start): those stay in its files.
+    @mutable
+    struct HubSetting
+    {
+        @id(1) @key string<64> name;
+        @id(2) HubSettingKind kind;
+        @id(3) double number;                  // SETTING_NUMBER and SETTING_SWITCH
+        @id(4) string<512> text;               // SETTING_TEXT
+        @id(5) string<48> group;               // "Lights", "Samsung TV (tv2)", "Mail"
+        @id(6) string<64> label;
+        @id(7) string<16> unit;                // "ms", "W"; "" none
+        @id(8) double min;                     // SETTING_NUMBER
+        @id(9) double max;
+        @id(10) double step;                   // a sensible step for a control (every value is whole)
+        @id(11) double default_number;
+        @id(12) string<512> default_text;
+        @id(13) string<128> choices;           // SETTING_TEXT: the values it takes, comma-separated;
+                                               // "" any text
+        @id(14) string<512> help;
+        @id(15) HubSettingApplies applies;
+        @id(16) long order;                    // where it comes in the hub's list, to show them in order
+        @id(17) string<160> error;             // why the last change asked for was refused; "" none
+        @id(18) long long updated;             // ms
+    };
+
+    // A client changing a setting: `number` or `text`, as its kind. An event; the outcome is
+    // home_hub_setting (with `error` set when the hub refused it).
+    @mutable
+    struct HubSettingCommand
+    {
+        @id(1) string<64> client;
+        @id(2) string<64> name;                // HubSetting.name
+        @id(3) double number;
+        @id(4) string<512> text;
+    };
+
     // ---- The model itself ------------------------------------------------------------------------
 
     // home_model: which version of this model the hub speaks (MODEL_VERSION above). One instance,
-    // id "home", PERSISTENT, the newest kept.
+    // id "home", state: there while the hub is.
     @mutable
     struct ModelInfo
     {

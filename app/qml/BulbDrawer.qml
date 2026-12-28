@@ -41,15 +41,20 @@ Drawer {
     readonly property var d: device ? device : group ? (online.find(l => l.targetPowered) || online[0] || lights[0]) : null
     readonly property var serials: device ? [device.serial] : online.map(l => l.serial)
     readonly property int onCount: group ? online.filter(l => l.targetPowered).length : 0
+    // What brightness, colour and white change: in a group, only the lights that are on (5 of a
+    // room's 11 on stay 5); with none on, all of them, switched on.
+    readonly property var adjusted: device ? [device.serial]
+                                           : onCount > 0 ? online.filter(l => l.targetPowered).map(l => l.serial) : serials
     readonly property bool anyOn: device ? device.targetPowered : onCount > 0
     readonly property bool hasColor: group ? online.some(l => l.supportsColor) : !!d && d.supportsColor
     readonly property int kMin: group ? Math.min(...online.map(l => l.kelvinMin || 1500), 9000) : d ? d.kelvinMin : 1500
     readonly property int kMax: group ? Math.max(...online.map(l => l.kelvinMax || 9000), 1500) : d ? d.kelvinMax : 9000
     readonly property bool whiteRange: !!d && kMax > kMin
 
-    // Changing anything on an off light turns it on, as the mockup does.
+    // Changing anything on an off light turns it on, as the mockup does. In a group with some on,
+    // only those change, so none is off.
     function ensureOn() {
-        const off = (device ? [device] : online).filter(l => !l.targetPowered).map(l => l.serial)
+        const off = (device ? [device] : online).filter(l => adjusted.includes(l.serial) && !l.targetPowered).map(l => l.serial)
         if (off.length)
             App.manager.setPowerFor(off, true)
     }
@@ -229,8 +234,8 @@ Drawer {
                 hue: drawer.d ? drawer.d.targetHue : 0
                 saturation: drawer.d ? drawer.d.targetSaturation : 0
                 dotColor: drawer.d ? drawer.d.color : "white"
-                onPreview: (h, s) => { drawer.ensureOn(); App.manager.setHueSaturationFor(drawer.serials, h, s, true) }
-                onCommit: (h, s) => App.manager.setHueSaturationFor(drawer.serials, h, s, false)
+                onPreview: (h, s) => { drawer.ensureOn(); App.manager.setHueSaturationFor(drawer.adjusted, h, s, true) }
+                onCommit: (h, s) => App.manager.setHueSaturationFor(drawer.adjusted, h, s, false)
             }
 
             Text {
@@ -259,8 +264,8 @@ Drawer {
                     from: 0.01
                     to: 1
                     target: drawer.d ? drawer.d.targetBrightness : 0
-                    onPreview: v => { drawer.ensureOn(); App.manager.setBrightnessFor(drawer.serials, v, true) }
-                    onCommit: v => App.manager.setBrightnessFor(drawer.serials, v, false)
+                    onPreview: v => { drawer.ensureOn(); App.manager.setBrightnessFor(drawer.adjusted, v, true) }
+                    onCommit: v => App.manager.setBrightnessFor(drawer.adjusted, v, false)
                     Accessible.name: "Brightness"
                 }
                 ControlValue { text: Math.round(brightness.value * 100) + "%" }
@@ -275,8 +280,8 @@ Drawer {
                     stepSize: 50
                     trackColor: "#ffd2a1"
                     target: drawer.d ? drawer.d.targetKelvin : 3500
-                    onPreview: v => { drawer.ensureOn(); App.manager.setWhiteFor(drawer.serials, v, true) }
-                    onCommit: v => App.manager.setWhiteFor(drawer.serials, v, false)
+                    onPreview: v => { drawer.ensureOn(); App.manager.setWhiteFor(drawer.adjusted, v, true) }
+                    onCommit: v => App.manager.setWhiteFor(drawer.adjusted, v, false)
                     Accessible.name: "White temperature"
                 }
                 ControlValue { text: Math.round(kelvin.value) + "K"; visible: drawer.whiteRange }
@@ -299,7 +304,7 @@ Drawer {
                             text: modelData[1] + " " + modelData[0] + "K"
                             swatch: modelData[2]
                             selected: drawer.d && drawer.d.targetSaturation < 0.05 && Math.abs(drawer.d.targetKelvin - modelData[0]) < 50
-                            onClicked: { drawer.ensureOn(); App.manager.setWhiteFor(drawer.serials, modelData[0], false) }
+                            onClicked: { drawer.ensureOn(); App.manager.setWhiteFor(drawer.adjusted, modelData[0], false) }
                         }
                     }
                 }

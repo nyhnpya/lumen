@@ -98,6 +98,31 @@ bool Bus::sendTimer(const std::string &, TimerAction, const std::string &, const
     return false;
 }
 
+bool Bus::sendGroup(const std::string &, GroupAction, const LightGroupRecord &)
+{
+    return false;
+}
+
+bool Bus::sendHold(const std::string &, HoldAction, const std::string &, const std::string &)
+{
+    return false;
+}
+
+bool Bus::sendAvLink(const std::string &, AvLinkAction, const AvLinkRecord &)
+{
+    return false;
+}
+
+bool Bus::sendSetting(const std::string &, const std::string &, double, const std::string &)
+{
+    return false;
+}
+
+bool Bus::sendWatch(const std::string &, const std::string &, WatchAction, float, int32_t, bool, const std::string &)
+{
+    return false;
+}
+
 bool Bus::sendAv(const std::string &, const std::string &, AvAction, bool, int32_t, const std::string &)
 {
     return false;

@@ -20,12 +20,14 @@ Rectangle {
     property var result: undefined          // { done, failed } from the last apply
 
     readonly property bool applying: App.scenes.applying === sceneId
+    // On: Lumen Hub holds its lights, to put them back as they were when it's turned off.
+    readonly property bool on: (App.hub.holds || []).some(h => h.kind === "scene" && h.sourceId === sceneId)
     property string mode: ""                // "", "more", "rename", "delete"
 
     implicitHeight: body.implicitHeight + glow.height
     radius: Theme.radiusLg
     color: Theme.surface
-    border.color: applying ? Theme.accent : Theme.line
+    border.color: applying || on ? Theme.accent : Theme.line
     clip: true
 
     // Up to five of the scene's lit colours, pooled across the top.
@@ -125,8 +127,14 @@ Rectangle {
                     Accessible.name: "Edit " + card.name
                 }
                 LumenButton {
+                    visible: card.on && !card.applying
+                    text: "Turn off"
+                    onClicked: App.hub.sceneOff(card.sceneId)
+                    Accessible.name: "Turn off " + card.name + ", the lights back as they were"
+                }
+                LumenButton {
                     kind: "primary"
-                    text: card.applying ? "Applying…" : "Apply"
+                    text: card.applying ? "Applying…" : card.on ? "Apply again" : "Apply"
                     enabled: App.scenes.applying === ""
                     onClicked: App.scenes.apply(card.sceneId)
                 }

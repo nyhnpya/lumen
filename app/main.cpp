@@ -109,6 +109,7 @@ int main(int argc, char *argv[])
     // Lumen Hub over Nexus DDS: while it's there, Lumen shows and drives the lights through it.
     lumen::HubLink hub(true, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                                  + QStringLiteral("/hub-qos.xml"));
+    hub.setConfig(&config);
     manager.setHub(&hub);
 #if defined(Q_OS_IOS)
     // iPadOS pauses Lumen in the background. Back in front after more than a few seconds: open the

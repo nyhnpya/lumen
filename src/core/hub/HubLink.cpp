@@ -1,9 +1,12 @@
 #include "HubLink.h"
 
+#include "Config.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSysInfo>
 #include <QUuid>
@@ -31,6 +34,8 @@ HubLink::HubLink(bool persistent, const QString &qosFile, QObject *parent)
         m_domain = s.value(QStringLiteral("hub/domain"), kDefaultDomain).toInt();
         m_address = s.value(QStringLiteral("hub/address")).toString();
         m_security = s.value(QStringLiteral("hub/security")).toString();
+        m_relay = s.value(QStringLiteral("hub/relay")).toString().trimmed();
+        m_relayDomain = s.value(QStringLiteral("hub/relayDomain"), kRelayDomain).toInt();
     }
     // DDS Security: the directory the settings name, or else `security` beside the QoS file (the app's data
     // folder) when a device's files were put there.
@@ -51,6 +56,23 @@ HubLink::HubLink(bool persistent, const QString &qosFile, QObject *parent)
     });
     m_rejoin.start();
     m_looking.start();
+
+    m_slowTimer.setSingleShot(true);
+    connect(&m_slowTimer, &QTimer::timeout, this, [this] {
+        m_slow = true;
+        if (loading())
+            qInfo("hub: the home hasn't arrived %d s after joining", slowS());
+        emit statusChanged();
+    });
+
+    // A thermostat that never reports what was asked: give up on it after the configured wait.
+    m_thermostatWait.setInterval(1000);
+    connect(&m_thermostatWait, &QTimer::timeout, this, [this] {
+        if (settleThermostats(true))
+            emit thermostatsChanged();
+        if (m_thermostatWants.isEmpty())
+            m_thermostatWait.stop();
+    });
 
     // Nexus calls this on its own threads; the records are read on ours. Bursts make one drain.
     m_bus.onActivity = [this] {
@@ -94,6 +116,53 @@ void HubLink::setAddress(const QString &address)
     reopen();
 }
 
+void HubLink::setRelay(const QString &relay)
+{
+    const QString trimmed = relay.trimmed();
+    if (trimmed == m_relay)
+        return;
+    m_relay = trimmed;
+    save();
+    reopen();
+}
+
+QString HubLink::relayError() const
+{
+    if (m_relay.isEmpty())
+        return {};
+    const int colon = m_relay.lastIndexOf(QLatin1Char(':'));
+    if (colon <= 0 || relayPort() == 0)
+        return QStringLiteral("A relay is an address and a port after a colon, such as 203.0.113.7:7600.");
+    const QString host = m_relay.left(colon);
+    // All digits and dots: an IPv4 address, four numbers 0 to 255 written plainly (no leading zero, which
+    // some readers take as octal and others refuse).
+    static const QRegularExpression numeric(QStringLiteral("^[0-9.]+$"));
+    static const QRegularExpression ipv4(
+        QStringLiteral("^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$"));
+    static const QRegularExpression name(
+        QStringLiteral("^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"));
+    if (numeric.match(host).hasMatch()) {
+        if (!ipv4.match(host).hasMatch())
+            return host + QStringLiteral(" isn't an IP address: it needs four numbers from 0 to 255, "
+                                         "with no leading zeros, such as 203.0.113.7.");
+    } else if (!name.match(host).hasMatch()) {
+        return host + QStringLiteral(" isn't an IP address or a host name.");
+    }
+    return {};
+}
+
+int HubLink::relayPort() const
+{
+    const int colon = m_relay.lastIndexOf(QLatin1Char(':'));
+    const int port = colon > 0 ? m_relay.mid(colon + 1).toInt() : 0;
+    return port > 0 && port < 65536 ? port : 0;
+}
+
+QString HubLink::relayAddress() const
+{
+    return m_relay.left(m_relay.lastIndexOf(QLatin1Char(':')));
+}
+
 void HubLink::save()
 {
     if (m_persistent) {
@@ -101,6 +170,10 @@ void HubLink::save()
         s.setValue(QStringLiteral("hub/enabled"), m_enabled);
         s.setValue(QStringLiteral("hub/domain"), m_domain);
         s.setValue(QStringLiteral("hub/address"), m_address);
+        if (m_relay.isEmpty())
+            s.remove(QStringLiteral("hub/relay"));
+        else
+            s.setValue(QStringLiteral("hub/relay"), m_relay);
     }
     emit settingsChanged();
 }
@@ -117,6 +190,36 @@ QString HubLink::status() const
 void HubLink::resume()
 {
     reopen();
+}
+
+int HubLink::discoveryHeartbeatMs() const
+{
+    return m_config ? m_config->value(Config::HubDiscoveryHeartbeatMs)
+                    : Config::field(Config::HubDiscoveryHeartbeatMs).defaultValue;
+}
+
+int HubLink::leaseS() const
+{
+    return m_config ? m_config->value(Config::HubLeaseS) : Config::field(Config::HubLeaseS).defaultValue;
+}
+
+int HubLink::slowS() const
+{
+    return m_config ? m_config->value(Config::HubSlowS) : Config::field(Config::HubSlowS).defaultValue;
+}
+
+void HubLink::setConfig(Config *config)
+{
+    if (m_config)
+        disconnect(m_config, nullptr, this, nullptr);
+    m_config = config;
+    const auto rejoinIfMoved = [this] {
+        if (m_bus.isOpen() && (discoveryHeartbeatMs() != m_joinedHeartbeatMs || leaseS() != m_joinedLeaseS))
+            reopen();
+    };
+    if (m_config)
+        connect(m_config, &Config::changed, this, rejoinIfMoved);
+    rejoinIfMoved();
 }
 
 void HubLink::reopen()
@@ -137,11 +240,24 @@ void HubLink::reopen()
     m_weatherSearch.reset();
     m_computers.clear();
     m_timers.clear();
+    m_groups.clear();
+    m_watches.clear();
+    m_links.clear();
+    m_holds.clear();
+    m_energyHistory.clear();
+    m_settings.clear();
     m_searchBusy = false;
     m_place = {};
     m_present = false;
     m_keepsScenes = false;
     m_error.clear();
+    // A new wait for the home begins, unless one is already running (joining again while still waiting,
+    // as the DDS Security rejoin does, mustn't take back "the hub hasn't answered").
+    if (m_homeArrived || (!m_slow && !m_slowTimer.isActive())) {
+        m_homeArrived = false;
+        m_slow = false;
+        m_slowTimer.start(std::chrono::seconds(slowS()));
+    }
 
     if (available() && m_enabled) {
         hub::Bus::Options o;
@@ -149,11 +265,23 @@ void HubLink::reopen()
         o.participant = "lumen";
         // Multicast finds the hub on a wired network. The address is for a hub multicast doesn't
         // reach (one on Wi-Fi, most often): Lumen then announces itself to it directly.
-        if (!m_address.isEmpty())
+        // Away from home, a Nexus Relay stands in for the hub: its "address:port", on the domain it carries
+        // the home's topics to. The hub's own address is of no use from outside.
+        if (viaRelay()) {
+            o.domain = m_relayDomain;
+            o.relay = relayAddress().toStdString();
+            o.relayPort = relayPort();
+            qInfo("hub: through the relay at %s, domain %d", qPrintable(m_relay), m_relayDomain);
+        } else if (!m_address.isEmpty()) {
             o.peers.push_back(m_address.toStdString());
-        if (!m_address.isEmpty() || !m_security.isEmpty())
+        }
+        if (viaRelay() || !m_address.isEmpty() || !m_security.isEmpty())
             o.qosFile = m_qosFile.toStdString();
         o.security = m_security.toStdString();
+        o.discoveryHeartbeatMs = discoveryHeartbeatMs();
+        o.leaseS = leaseS();
+        m_joinedHeartbeatMs = o.discoveryHeartbeatMs;
+        m_joinedLeaseS = o.leaseS;
 #if defined(Q_OS_MACOS)
         // An installed Lumen Home carries its security plugin; a development build finds Nexus's in /usr/local/lib.
         const QString plugin = QCoreApplication::applicationDirPath()
@@ -163,8 +291,14 @@ void HubLink::reopen()
 #endif
         QDir().mkpath(QFileInfo(m_qosFile).absolutePath());
         std::string error;
+        m_opened.start();
+        m_loggedFound = false;
+        m_loggedData = false;
         if (!m_bus.open(o, &error))
             m_error = text(error);
+        else
+            qInfo("hub: joined domain %d%s in %lld ms", o.domain, m_security.isEmpty() ? "" : " with DDS Security",
+                  static_cast<long long>(m_opened.elapsed()));
     }
     emit statusChanged();   // not removed(): the lights are still there, only the link changed
     emit receiversChanged();
@@ -175,6 +309,12 @@ void HubLink::reopen()
     emit weatherSearchChanged();
     emit computersChanged();
     emit timersChanged();
+    emit groupsChanged();
+    emit holdsChanged();
+    emit energyHistoryChanged();
+    emit watchesChanged();
+    emit wiringChanged();
+    emit hubSettingsChanged();
 }
 
 void HubLink::drain()
@@ -182,6 +322,17 @@ void HubLink::drain()
     m_drainQueued = false;
     const hub::Updates u = m_bus.take();
     QSet<QString> changed;
+
+    // How long it takes: the hub found (its command reader matched), then the first of its data.
+    if (m_opened.isValid() && !m_loggedFound && m_bus.hubPresent()) {
+        m_loggedFound = true;
+        qInfo("hub: found the hub %lld ms after joining", static_cast<long long>(m_opened.elapsed()));
+    }
+    if (m_opened.isValid() && !m_loggedData && (!u.devices.empty() || !u.states.empty())) {
+        m_loggedData = true;
+        qInfo("hub: first lights (%zu devices, %zu states) %lld ms after joining", u.devices.size(), u.states.size(),
+              static_cast<long long>(m_opened.elapsed()));
+    }
 
     for (const hub::DeviceRecord &d : u.devices) {
         m_devices.insert(text(d.id), d);
@@ -275,6 +426,40 @@ void HubLink::drain()
     for (const std::string &id : u.goneTimers)
         m_timers.remove(text(id));
 
+    const bool watches = !u.watches.empty() || !u.goneWatches.empty();
+    for (const hub::WatchRecord &w : u.watches)
+        m_watches.insert(text(w.id), w);
+    for (const std::string &id : u.goneWatches)
+        m_watches.remove(text(id));
+
+    const bool links = !u.avLinks.empty() || !u.goneAvLinks.empty();
+    for (const hub::AvLinkRecord &l : u.avLinks)
+        m_links.insert(text(l.id), l);
+    for (const std::string &id : u.goneAvLinks)
+        m_links.remove(text(id));
+
+    const bool groups = !u.groups.empty() || !u.goneGroups.empty();
+    for (const hub::LightGroupRecord &g : u.groups)
+        m_groups.insert(text(g.id), g);
+    for (const std::string &id : u.goneGroups)
+        m_groups.remove(text(id));
+
+    const bool holds = !u.holds.empty() || !u.goneHolds.empty();
+    for (const hub::HoldRecord &h : u.holds)
+        m_holds.insert(text(h.id), h);
+    for (const std::string &id : u.goneHolds)
+        m_holds.remove(text(id));
+
+    const bool settings = !u.settings.empty() || !u.goneSettings.empty();
+    for (const hub::HubSettingRecord &s : u.settings)
+        m_settings.insert(text(s.name), s);
+    for (const std::string &name : u.goneSettings)
+        m_settings.remove(text(name));
+
+    const bool history = !u.energyHistory.empty();
+    for (const hub::EnergyHistoryRecord &h : u.energyHistory)
+        m_energyHistory.insert(text(h.range), h);
+
     const bool model = !u.models.empty();
     for (const hub::ModelRecord &r : u.models)
         m_model = r;
@@ -294,11 +479,17 @@ void HubLink::drain()
     const bool present = m_bus.hubPresent();
     const bool keepsScenes = m_bus.hubKeepsScenes();
     const bool lightsLive = m_bus.hubLightsLive();
-    const bool statusMoved = present != m_present || keepsScenes != m_keepsScenes || lightsLive != m_lightsLive
+    const bool presentMoved = present != m_present;
+    bool statusMoved = presentMoved || keepsScenes != m_keepsScenes || lightsLive != m_lightsLive
                              || !u.devices.empty() || !gone.isEmpty();
     m_present = present;
     m_keepsScenes = keepsScenes;
     m_lightsLive = lightsLive;
+    if (!m_homeArrived && m_present && !m_devices.empty()) {
+        m_homeArrived = true;
+        m_slowTimer.stop();
+        statusMoved = true;
+    }
     if (!changed.isEmpty())
         emit updated(changed);
     if (!gone.isEmpty())
@@ -309,11 +500,13 @@ void HubLink::drain()
         emit automationsChanged();
     if (scenes)
         emit scenesChanged();
-    if (receivers || statusMoved)
+    if (receivers || presentMoved)
         emit receiversChanged();   // "connected" follows the hub's too
-    if (thermostats || statusMoved)
+    if (thermostats)
+        settleThermostats(false);   // what was asked and is now reported shows as reported, in this redraw
+    if (thermostats || presentMoved)
         emit thermostatsChanged();
-    if (tvs || statusMoved)
+    if (tvs || presentMoved)
         emit tvsChanged();
     if (energy)
         emit energyChanged();
@@ -325,6 +518,18 @@ void HubLink::drain()
         emit computersChanged();
     if (timers)
         emit timersChanged();
+    if (groups)
+        emit groupsChanged();
+    if (watches || presentMoved)
+        emit watchesChanged();   // "on" follows the hub's presence too
+    if (links)
+        emit wiringChanged();
+    if (holds)
+        emit holdsChanged();
+    if (history)
+        emit energyHistoryChanged();
+    if (settings)
+        emit hubSettingsChanged();
     if (model)
         emit modelChanged();
 }
@@ -518,7 +723,7 @@ QVariantList HubLink::thermostats() const
     QVariantList out;
     for (const hub::ThermostatRecord *t : list) {
         const int mode = std::clamp(int(t->mode), 0, 3);
-        out << QVariantMap{
+        QVariantMap m{
             { QStringLiteral("id"), text(t->id) },
             { QStringLiteral("name"), text(t->name) },
             // As the hub last heard: with the hub gone, nothing can be asked of it.
@@ -536,6 +741,18 @@ QVariantList HubLink::thermostats() const
             { QStringLiteral("canCool"), t->canCool },
             { QStringLiteral("scale"), t->scale == "F" ? QStringLiteral("F") : QStringLiteral("C") },
         };
+        // What this app asked for and the thermostat hasn't reported yet.
+        const auto want = m_thermostatWants.constFind(text(t->id));
+        if (want != m_thermostatWants.cend()) {
+            if (!qIsNaN(want->target))
+                m.insert(QStringLiteral("wantTarget"), want->target);
+            if (!qIsNaN(want->low))
+                m.insert(QStringLiteral("wantLow"), want->low);
+            if (!qIsNaN(want->high))
+                m.insert(QStringLiteral("wantHigh"), want->high);
+            m.insert(QStringLiteral("unconfirmed"), want->unconfirmed);
+        }
+        out << m;
     }
     return out;
 }
@@ -550,12 +767,80 @@ bool HubLink::sendThermostat(const QString &id, hub::ThermostatAction action, do
 
 bool HubLink::thermostatTarget(const QString &id, double celsius)
 {
-    return sendThermostat(id, hub::ThermostatAction::Target, celsius, 0, 0, hub::ThermostatMode::Off, false);
+    if (!sendThermostat(id, hub::ThermostatAction::Target, celsius, 0, 0, hub::ThermostatMode::Off, false))
+        return false;
+    ThermostatWant want;
+    want.target = celsius;
+    want.since.start();
+    m_thermostatWants.insert(id, want);
+    m_thermostatWait.start();
+    settleThermostats(false);
+    emit thermostatsChanged();
+    return true;
 }
 
 bool HubLink::thermostatRange(const QString &id, double low, double high)
 {
-    return sendThermostat(id, hub::ThermostatAction::Range, 0, low, high, hub::ThermostatMode::Off, false);
+    if (!sendThermostat(id, hub::ThermostatAction::Range, 0, low, high, hub::ThermostatMode::Off, false))
+        return false;
+    ThermostatWant want;
+    want.low = low;
+    want.high = high;
+    want.since.start();
+    m_thermostatWants.insert(id, want);
+    m_thermostatWait.start();
+    settleThermostats(false);
+    emit thermostatsChanged();
+    return true;
+}
+
+int HubLink::thermostatConfirmMs() const
+{
+    const int s = m_config ? m_config->value(Config::ThermostatConfirmS)
+                           : Config::field(Config::ThermostatConfirmS).defaultValue;
+    return s * 1000;
+}
+
+bool HubLink::settleThermostats(bool expire)
+{
+    // Nest keeps °C to a tenth or so; a step on the screen is at least 0.5 °C (1 °F is 0.56).
+    constexpr double kSame = 0.2;
+    bool moved = false;
+    for (auto it = m_thermostatWants.begin(); it != m_thermostatWants.end();) {
+        ThermostatWant &w = it.value();
+        const auto t = m_thermostats.constFind(it.key());
+        if (t != m_thermostats.cend() && !w.unconfirmed) {
+            if (!qIsNaN(w.target) && std::abs(double(t->target) - w.target) <= kSame) {
+                w.target = qQNaN();
+                moved = true;
+            }
+            if (!qIsNaN(w.low) && !qIsNaN(w.high) && std::abs(double(t->targetLow) - w.low) <= kSame
+                && std::abs(double(t->targetHigh) - w.high) <= kSame) {
+                w.low = w.high = qQNaN();
+                moved = true;
+            }
+        }
+        const bool asking = !qIsNaN(w.target) || !qIsNaN(w.low) || !qIsNaN(w.high);
+        if (!asking && !w.unconfirmed) {
+            it = m_thermostatWants.erase(it);
+            continue;
+        }
+        if (expire && asking && w.since.elapsed() >= thermostatConfirmMs()) {
+            qInfo("hub: thermostat %s didn't report what was asked within %d s", qPrintable(it.key()),
+                  thermostatConfirmMs() / 1000);
+            w.target = w.low = w.high = qQNaN();
+            w.unconfirmed = true;
+            moved = true;
+        }
+        // Say it didn't take for as long again, then let it go.
+        if (expire && w.unconfirmed && w.since.elapsed() >= 2 * thermostatConfirmMs()) {
+            it = m_thermostatWants.erase(it);
+            moved = true;
+            continue;
+        }
+        ++it;
+    }
+    return moved;
 }
 
 bool HubLink::thermostatMode(const QString &id, const QString &mode)
@@ -716,6 +1001,301 @@ QVariantList HubLink::timers() const
         };
     }
     return out;
+}
+
+// Serials: "d0:73:d5:00:00:01" here, the hub's Device.id "lifx-d073d5000001" there.
+static QString serialOfDevice(const std::string &deviceId)
+{
+    QString hex = QString::fromStdString(deviceId);
+    if (hex.startsWith(QStringLiteral("lifx-")))
+        hex = hex.mid(5);
+    QStringList pairs;
+    for (int i = 0; i + 1 < hex.size(); i += 2)
+        pairs << hex.mid(i, 2);
+    return pairs.join(QLatin1Char(':'));
+}
+
+QVariantList HubLink::watches() const
+{
+    QList<const hub::WatchRecord *> list;
+    for (const hub::WatchRecord &w : m_watches)
+        list << &w;
+    std::sort(list.begin(), list.end(), [](const hub::WatchRecord *a, const hub::WatchRecord *b) {
+        return QString::localeAwareCompare(text(a->name), text(b->name)) < 0;
+    });
+    QVariantList out;
+    for (const hub::WatchRecord *w : list) {
+        QVariantList parts;
+        for (const hub::WatchPartRecord &p : w->parts) {
+            parts << QVariantMap{
+                { QStringLiteral("device"), text(p.device) },
+                { QStringLiteral("name"), text(p.name) },
+                { QStringLiteral("role"), text(p.role) },
+                { QStringLiteral("kind"), text(p.kind) },
+                { QStringLiteral("input"), text(p.input) },
+                { QStringLiteral("ready"), p.ready && m_present },
+                { QStringLiteral("state"), text(p.state) },
+            };
+        }
+        out << QVariantMap{
+            { QStringLiteral("id"), text(w->id) },
+            { QStringLiteral("name"), text(w->name) },
+            { QStringLiteral("source"), text(w->source) },
+            { QStringLiteral("screen"), text(w->screen) },
+            { QStringLiteral("sound"), text(w->sound) },
+            // As the hub last worked it out: with the hub gone, nothing can be asked of it.
+            { QStringLiteral("state"), m_present ? text(w->state) : QStringLiteral("off") },
+            { QStringLiteral("on"), m_present && w->state == "on" },
+            { QStringLiteral("connected"), m_present },
+            { QStringLiteral("volumeKnown"), w->volumeKnown },
+            { QStringLiteral("volume"), double(w->volume) },
+            { QStringLiteral("maxVolume"), double(w->maxVolume) },
+            { QStringLiteral("muted"), w->muted },
+            { QStringLiteral("parts"), parts },
+        };
+    }
+    return out;
+}
+
+QVariantList HubLink::wiring() const
+{
+    QVariantList out;
+    for (const hub::AvLinkRecord &l : m_links) {
+        out << QVariantMap{
+            { QStringLiteral("id"), text(l.id) },
+            { QStringLiteral("from"), text(l.from) },
+            { QStringLiteral("fromPort"), text(l.fromPort) },
+            { QStringLiteral("to"), text(l.to) },
+            { QStringLiteral("toInput"), text(l.toInput) },
+            { QStringLiteral("signal"), text(l.signal) },
+        };
+    }
+    std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("id")).toString() < b.toMap().value(QStringLiteral("id")).toString();
+    });
+    return out;
+}
+
+bool HubLink::watchPower(const QString &id, bool on)
+{
+    return m_present && m_bus.sendWatch(clientName(), id.toStdString(), on ? hub::WatchAction::On : hub::WatchAction::Off, 0, 0,
+                                        false, {});
+}
+
+bool HubLink::watchVolume(const QString &id, double volume)
+{
+    return m_present && m_bus.sendWatch(clientName(), id.toStdString(), hub::WatchAction::Volume, float(volume), 0, false, {});
+}
+
+bool HubLink::watchStep(const QString &id, int direction)
+{
+    return m_present
+           && m_bus.sendWatch(clientName(), id.toStdString(), hub::WatchAction::Step, 0, direction > 0 ? 1 : -1, false, {});
+}
+
+bool HubLink::watchMute(const QString &id, bool on)
+{
+    return m_present && m_bus.sendWatch(clientName(), id.toStdString(), hub::WatchAction::Mute, 0, 0, on, {});
+}
+
+bool HubLink::watchKey(const QString &id, const QString &key)
+{
+    return m_present && m_bus.sendWatch(clientName(), id.toStdString(), hub::WatchAction::Key, 0, 0, false, key.toStdString());
+}
+
+bool HubLink::putLink(const QString &id, const QString &from, const QString &fromPort, const QString &to,
+                      const QString &toInput, const QString &signal)
+{
+    hub::AvLinkRecord l;
+    l.id = (id.isEmpty() ? QStringLiteral("link-") + QUuid::createUuid().toString(QUuid::Id128).left(12) : id).toStdString();
+    l.from = from.toStdString();
+    l.fromPort = fromPort.toStdString();
+    l.to = to.toStdString();
+    l.toInput = toInput.toStdString();
+    l.signal = signal.isEmpty() ? std::string("av") : signal.toStdString();
+    return m_present && !l.from.empty() && !l.to.empty() && m_bus.sendAvLink(clientName(), hub::AvLinkAction::Put, l);
+}
+
+QVariantList HubLink::hubSettings() const
+{
+    QList<const hub::HubSettingRecord *> list;
+    for (const hub::HubSettingRecord &s : m_settings)
+        list << &s;
+    std::sort(list.begin(), list.end(), [](const hub::HubSettingRecord *a, const hub::HubSettingRecord *b) {
+        return a->order != b->order ? a->order < b->order : a->name < b->name;
+    });
+    QVariantList out;
+    for (const hub::HubSettingRecord *s : list) {
+        static const char *const kinds[] = { "number", "text", "switch" };
+        static const char *const applies[] = { "now", "nextStart", "learned" };
+        const int kind = std::clamp(int(s->kind), 0, 2);
+        QVariant value = text(s->text);
+        QVariant defaultValue = text(s->defaultText);
+        if (s->kind == hub::HubSettingKind::Number) {
+            value = s->number;
+            defaultValue = s->defaultNumber;
+        } else if (s->kind == hub::HubSettingKind::Switch) {
+            value = s->number != 0;
+            defaultValue = s->defaultNumber != 0;
+        }
+        out << QVariantMap{
+            { QStringLiteral("name"), text(s->name) },
+            { QStringLiteral("kind"), QString::fromLatin1(kinds[kind]) },
+            { QStringLiteral("value"), value },
+            { QStringLiteral("group"), text(s->group) },
+            { QStringLiteral("label"), text(s->label) },
+            { QStringLiteral("unit"), text(s->unit) },
+            { QStringLiteral("min"), s->min },
+            { QStringLiteral("max"), s->max },
+            { QStringLiteral("step"), s->step },
+            { QStringLiteral("defaultValue"), defaultValue },
+            { QStringLiteral("choices"), text(s->choices).split(QLatin1Char(','), Qt::SkipEmptyParts) },
+            { QStringLiteral("help"), text(s->help) },
+            { QStringLiteral("applies"), QString::fromLatin1(applies[std::clamp(int(s->applies), 0, 2)]) },
+            { QStringLiteral("error"), text(s->error) },
+        };
+    }
+    return out;
+}
+
+bool HubLink::setHubSetting(const QString &name, const QVariant &value)
+{
+    const auto it = m_settings.constFind(name);
+    if (!m_present || it == m_settings.cend() || it->applies == hub::HubSettingApplies::Learned)
+        return false;
+    double number = 0;
+    QString words;
+    if (it->kind == hub::HubSettingKind::Text)
+        words = value.toString().trimmed();
+    else if (it->kind == hub::HubSettingKind::Switch)
+        number = value.toBool() ? 1 : 0;
+    else
+        number = std::round(value.toDouble());
+    return m_bus.sendSetting(clientName(), name.toStdString(), number, words.toStdString());
+}
+
+bool HubLink::removeLink(const QString &id)
+{
+    hub::AvLinkRecord l;
+    l.id = id.toStdString();
+    return m_present && m_bus.sendAvLink(clientName(), hub::AvLinkAction::Remove, l);
+}
+
+QVariantList HubLink::groups() const
+{
+    QList<const hub::LightGroupRecord *> list;
+    for (const hub::LightGroupRecord &g : m_groups)
+        list << &g;
+    std::sort(list.begin(), list.end(), [](const hub::LightGroupRecord *a, const hub::LightGroupRecord *b) {
+        return QString::localeAwareCompare(text(a->name), text(b->name)) < 0;
+    });
+    QVariantList out;
+    for (const hub::LightGroupRecord *g : list) {
+        QStringList lights;
+        for (const std::string &id : g->lights)
+            lights << serialOfDevice(id);
+        out << QVariantMap{
+            { QStringLiteral("id"), text(g->id) },
+            { QStringLiteral("name"), text(g->name) },
+            { QStringLiteral("lights"), lights },
+        };
+    }
+    return out;
+}
+
+bool HubLink::putGroup(const QString &id, const QString &name, const QStringList &serials)
+{
+    hub::LightGroupRecord g;
+    g.id = (id.isEmpty() ? QStringLiteral("group-") + QUuid::createUuid().toString(QUuid::Id128).left(12) : id).toStdString();
+    g.name = name.trimmed().left(32).toStdString();
+    for (const QString &serial : serials)
+        g.lights.push_back(("lifx-" + QString(serial).remove(QLatin1Char(':')).toLower()).toStdString());
+    return m_bus.isOpen() && !g.name.empty() && m_bus.sendGroup(clientName(), hub::GroupAction::Put, g);
+}
+
+void HubLink::removeGroup(const QString &id)
+{
+    hub::LightGroupRecord g;
+    g.id = id.toStdString();
+    if (m_bus.isOpen() && !id.isEmpty())
+        m_bus.sendGroup(clientName(), hub::GroupAction::Remove, g);
+}
+
+void HubLink::groupOn(const QString &id)
+{
+    hub::LightGroupRecord g;
+    g.id = id.toStdString();
+    if (m_bus.isOpen() && !id.isEmpty())
+        m_bus.sendGroup(clientName(), hub::GroupAction::On, g);
+}
+
+void HubLink::groupOff(const QString &id)
+{
+    hub::LightGroupRecord g;
+    g.id = id.toStdString();
+    if (m_bus.isOpen() && !id.isEmpty())
+        m_bus.sendGroup(clientName(), hub::GroupAction::Off, g);
+}
+
+QVariantList HubLink::holds() const
+{
+    QVariantList out;
+    for (const hub::HoldRecord &h : m_holds) {
+        QStringList lights;
+        for (const std::string &id : h.lights)
+            lights << serialOfDevice(id);
+        out << QVariantMap{
+            { QStringLiteral("id"), text(h.id) },
+            { QStringLiteral("kind"), text(h.kind) },
+            { QStringLiteral("sourceId"), text(h.sourceId) },
+            { QStringLiteral("name"), text(h.name) },
+            { QStringLiteral("lights"), lights },
+            { QStringLiteral("since"), qint64(h.since) },
+        };
+    }
+    return out;
+}
+
+QVariantMap HubLink::energyHistory() const
+{
+    QVariantMap out;
+    for (const hub::EnergyHistoryRecord &h : m_energyHistory) {
+        QVariantList periods;
+        for (const hub::EnergyPeriodRecord &p : h.periods) {
+            QVariantMap kinds;
+            for (const auto &[kind, wh] : p.kinds) {
+                const QString key = kind == "appletv" ? QStringLiteral("tv") : text(kind);   // the TV's system
+                kinds[key] = kinds.value(key).toDouble() + wh / 1000.0;
+            }
+            periods << QVariantMap{
+                { QStringLiteral("start"), qint64(p.start) },
+                { QStringLiteral("kwh"), p.wh / 1000.0 },
+                { QStringLiteral("kinds"), kinds },
+            };
+        }
+        out[text(h.range)] = QVariantMap{
+            { QStringLiteral("by"), text(h.by) },
+            { QStringLiteral("periods"), periods },
+            { QStringLiteral("updated"), qint64(h.updated) },
+        };
+    }
+    return out;
+}
+
+bool HubLink::isHeld(const QString &kind, const QString &sourceId) const
+{
+    return m_holds.contains(kind + QLatin1Char(':') + sourceId);
+}
+
+bool HubLink::holdScene(const QString &sceneId)
+{
+    return m_bus.isOpen() && m_bus.sendHold(clientName(), hub::HoldAction::Take, "scene", sceneId.toStdString());
+}
+
+void HubLink::sceneOff(const QString &sceneId)
+{
+    if (m_bus.isOpen() && !sceneId.isEmpty())
+        m_bus.sendHold(clientName(), hub::HoldAction::Release, "scene", sceneId.toStdString());
 }
 
 bool HubLink::startTimer(const QString &label, qint64 ms)

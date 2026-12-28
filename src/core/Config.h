@@ -62,6 +62,13 @@ public:
         AuditRestartedMinutes,
         // Screen
         ReturnHomeAfterS,
+        ScreenSaverAfterS,
+        // Climate
+        ThermostatConfirmS,
+        // Hub
+        HubDiscoveryHeartbeatMs,
+        HubLeaseS,
+        HubSlowS,
         KeyCount
     };
     Q_ENUM(Key)

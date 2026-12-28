@@ -29,8 +29,37 @@ class TestHub : public QObject
     Q_OBJECT
 
 private slots:
+    void relayAddress();
     void throughTheHub();
 };
+
+// The relay typed in Settings: used only when it is an address (or a host name) and a port.
+void TestHub::relayAddress()
+{
+    QTemporaryDir data;
+    QVERIFY(data.isValid());
+    HubLink link(false, data.filePath(QStringLiteral("hub-qos.xml")));
+    link.setEnabled(false);   // no domain joined: only the setting is under test
+
+    const struct { const char *text; bool used; } cases[] = {
+        { "", false },
+        { "203.0.113.7:7600", true },
+        { "relay.example.net:7600", true },
+        { "203.0.113.07:7600", false },    // a leading zero
+        { "203.0.256.7:7600", false },
+        { "203.0.113:7600", false },       // three numbers
+        { "203.0.113.7", false },         // no port
+        { "203.0.113.7:0", false },
+        { "203.0.113.7:70000", false },
+        { "relay_example:7600", false },
+        { " 203.0.113.7:7600 ", true },   // spaces around are dropped
+    };
+    for (const auto &c : cases) {
+        link.setRelay(QString::fromLatin1(c.text));
+        QVERIFY2(link.viaRelay() == c.used, c.text);
+        QVERIFY2(link.relayError().isEmpty() == (c.used || !*c.text), c.text);
+    }
+}
 
 void TestHub::throughTheHub()
 {
@@ -65,9 +94,11 @@ void TestHub::throughTheHub()
     HubLink link(false, data.filePath(QStringLiteral("hub-qos.xml")));
     link.setDomain(kTestDomain);
     manager.setHub(&link);
+    QVERIFY(link.loading());   // joined; the home hasn't come yet
 
     // The hub finds the bulb and publishes it; Lumen goes through the hub and shows it.
     QTRY_VERIFY_WITH_TIMEOUT(manager.viaHub(), 30000);
+    QVERIFY(!link.loading());
     Device *d = nullptr;
     QTRY_VERIFY_WITH_TIMEOUT((d = manager.find(serialText)) && d->group() == QStringLiteral("Hub Room"), 15000);
     QCOMPARE(d->label(), QStringLiteral("Hub Bulb"));
@@ -110,6 +141,32 @@ void TestHub::throughTheHub()
     QVERIFY(nextOn > QDateTime::currentMSecsSinceEpoch() && nextOn < QDateTime::currentMSecsSinceEpoch() + 26.0 * 3600000);
     QVERIFY(link.removeSchedule(id));
     QTRY_VERIFY_WITH_TIMEOUT(link.schedules().isEmpty(), 10000);
+
+    // The hub's own settings (model 2.6), each with its description, more of them than databus reads at
+    // once (64). A change goes to the hub, which checks it: taken, it shows; refused, it says why.
+    const auto hubSetting = [&link](const QString &name) {
+        for (const QVariant &v : link.hubSettings())
+            if (v.toMap().value(QStringLiteral("name")).toString() == name)
+                return v.toMap();
+        return QVariantMap();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(link.hubSettings().size() >= 66, 15000);
+    QCOMPARE(hubSetting(QStringLiteral("pollIntervalMs")).value(QStringLiteral("value")).toInt(), 5000);
+    QCOMPARE(hubSetting(QStringLiteral("pollIntervalMs")).value(QStringLiteral("unit")).toString(), QStringLiteral("ms"));
+    QCOMPARE(hubSetting(QStringLiteral("receiverAddress")).value(QStringLiteral("applies")).toString(),
+             QStringLiteral("nextStart"));
+    QCOMPARE(hubSetting(QStringLiteral("mail.security")).value(QStringLiteral("choices")).toStringList(),
+             QStringList({ QStringLiteral("ssl"), QStringLiteral("starttls") }));
+    QVERIFY(link.setHubSetting(QStringLiteral("pollIntervalMs"), 4000));
+    QTRY_COMPARE_WITH_TIMEOUT(hubSetting(QStringLiteral("pollIntervalMs")).value(QStringLiteral("value")).toInt(), 4000, 10000);
+    QVERIFY(link.setHubSetting(QStringLiteral("pollIntervalMs"), 100));
+    QTRY_VERIFY_WITH_TIMEOUT(!hubSetting(QStringLiteral("pollIntervalMs")).value(QStringLiteral("error")).toString().isEmpty(),
+                             10000);
+    QCOMPARE(hubSetting(QStringLiteral("pollIntervalMs")).value(QStringLiteral("value")).toInt(), 4000);
+    QVERIFY(link.setHubSetting(QStringLiteral("mail.to"), QStringLiteral("a@example.com, b@example.org")));
+    QTRY_COMPARE_WITH_TIMEOUT(hubSetting(QStringLiteral("mail.to")).value(QStringLiteral("value")).toString(),
+                              QStringLiteral("a@example.com, b@example.org"), 10000);
+    QVERIFY(!link.setHubSetting(QStringLiteral("noSuchSetting"), 1));
 
     // Scenes live on the hub. An old file of scenes is handed over and set aside once the hub has
     // them; then a capture, a rename, applying one, and removing them.
@@ -161,6 +218,7 @@ void TestHub::throughTheHub()
     hubProcess.terminate();
     QVERIFY(hubProcess.waitForFinished(10000));
     QTRY_VERIFY_WITH_TIMEOUT(!manager.viaHub(), 60000);
+    QVERIFY(!link.loading());   // the hub going later isn't "loading": the lights it sent are still known
 }
 
 QTEST_GUILESS_MAIN(TestHub)

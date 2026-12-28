@@ -384,6 +384,118 @@ struct TimerRecord
 // What a timer command asks for (home.idl's TimerAction).
 enum class TimerAction : int32_t { Start = 0, Pause = 1, Resume = 2, Add = 3, Cancel = 4, Dismiss = 5 };
 
+// A group of lights the household names, from any rooms (home.idl's LightGroup, model 2.2).
+struct LightGroupRecord
+{
+    std::string id;
+    std::string name;
+    std::vector<std::string> lights;   // Device.ids
+    int64_t created = 0;
+    int64_t modified = 0;
+};
+
+// The home's use over time, by kind (home.idl's EnergyHistory, model 2.2).
+struct EnergyPeriodRecord
+{
+    int64_t start = 0;
+    double wh = 0;
+    std::vector<std::pair<std::string, double>> kinds;   // kind, Wh
+};
+struct EnergyHistoryRecord
+{
+    std::string range;   // "day", "week" or "month"
+    std::string by;      // "hour" or "day"
+    std::vector<EnergyPeriodRecord> periods;
+    int64_t updated = 0;
+};
+
+// What a light group command asks for (home.idl's LightGroupAction).
+enum class GroupAction : int32_t { Put = 0, Remove = 1, On = 2, Off = 3 };
+
+// A scene or group that's on, and the lights it still holds (home.idl's LightHold, model 2.2).
+struct HoldRecord
+{
+    std::string id;         // "scene:<id>" or "group:<id>"
+    std::string kind;       // "scene" or "group"
+    std::string sourceId;
+    std::string name;
+    std::vector<std::string> lights;   // Device.ids
+    int64_t since = 0;
+};
+
+// What a hold command asks for (home.idl's LightHoldAction).
+enum class HoldAction : int32_t { Take = 0, Release = 1 };
+
+// How the house is wired: one device's output into another's input (home.idl's AvLink, model 2.3).
+// Engineering data.
+struct AvLinkRecord
+{
+    std::string id;
+    std::string from;
+    std::string fromPort;
+    std::string to;
+    std::string toInput;
+    std::string signal;   // "av", "video" or "audio"
+};
+
+// What an AV link command asks for (home.idl's AvLinkAction).
+enum class AvLinkAction : int32_t { Put = 0, Remove = 1 };
+
+// Something to watch, as its parts report (home.idl's Watch, model 2.3). Operational data.
+struct WatchPartRecord
+{
+    std::string device;
+    std::string name;
+    std::string role;    // "source", "sound", "between", "screen"
+    std::string kind;    // "appletv", "samsung", "receiver", ""
+    std::string input;
+    bool ready = false;
+    std::string state;
+};
+struct WatchRecord
+{
+    std::string id;
+    std::string name;
+    std::string source;
+    std::string screen;
+    std::string sound;
+    std::string state;   // "on", "off", "partly"
+    std::vector<WatchPartRecord> parts;
+    bool volumeKnown = false;
+    float volume = 0;
+    float maxVolume = 0;
+    bool muted = false;
+};
+
+// What a watch command asks for (home.idl's WatchAction).
+enum class WatchAction : int32_t { On = 0, Off = 1, Volume = 2, Step = 3, Mute = 4, Key = 5 };
+
+// One of the hub's own settings, with its description (home.idl's HubSetting, model 2.6): a timing, an
+// address, a TV's MAC, the mail account's server. Kept on the hub; any screen can change one.
+enum class HubSettingKind : int32_t { Number = 0, Text = 1, Switch = 2 };
+enum class HubSettingApplies : int32_t { Now = 0, NextStart = 1, Learned = 2 };
+struct HubSettingRecord
+{
+    std::string name;        // "pollIntervalMs", "tv.tv2.mac", "mail.server"
+    HubSettingKind kind = HubSettingKind::Number;
+    double number = 0;       // Number and Switch (1 on, 0 off)
+    std::string text;        // Text
+    std::string group;
+    std::string label;
+    std::string unit;
+    double min = 0;
+    double max = 0;
+    double step = 1;
+    double defaultNumber = 0;
+    std::string defaultText;
+    std::string choices;     // comma-separated; "" any text
+    std::string help;
+    HubSettingApplies applies = HubSettingApplies::Now;
+    int32_t order = 0;
+    std::string error;       // why the last change was refused; "" none
+    int64_t updated = 0;
+};
+
 // What a weather command asks for (home.idl's WeatherAction).
 enum class WeatherAction : int32_t { Add = 0, Remove = 1, Move = 2, Search = 3 };
 
@@ -415,7 +527,18 @@ struct Updates
     std::vector<std::string> goneComputers;
     std::vector<TimerRecord> timers;
     std::vector<std::string> goneTimers;
+    std::vector<LightGroupRecord> groups;
+    std::vector<std::string> goneGroups;
+    std::vector<HoldRecord> holds;
+    std::vector<EnergyHistoryRecord> energyHistory;
+    std::vector<std::string> goneHolds;
     std::vector<ModelRecord> models;
+    std::vector<AvLinkRecord> avLinks;
+    std::vector<std::string> goneAvLinks;
+    std::vector<WatchRecord> watches;
+    std::vector<std::string> goneWatches;
+    std::vector<HubSettingRecord> settings;
+    std::vector<std::string> goneSettings;
 
     bool empty() const
     {
@@ -424,7 +547,9 @@ struct Updates
                && goneScenes.empty() && receivers.empty() && goneReceivers.empty() && thermostats.empty()
                && goneThermostats.empty() && tvs.empty() && goneTvs.empty() && energy.empty() && weather.empty()
                && goneWeather.empty() && weatherSearches.empty() && computers.empty() && goneComputers.empty()
-               && timers.empty() && goneTimers.empty() && models.empty();
+               && timers.empty() && goneTimers.empty() && groups.empty() && goneGroups.empty() && holds.empty() && energyHistory.empty()
+               && goneHolds.empty() && models.empty() && avLinks.empty() && goneAvLinks.empty() && watches.empty()
+               && goneWatches.empty() && settings.empty() && goneSettings.empty();
     }
 };
 
@@ -447,6 +572,16 @@ public:
         std::string security;
         // The security plugin library's file, for an app that carries its own. Empty: the installed one.
         std::string securityPlugin;
+        // Away from home: a Nexus Relay's public address and UDP port. Set, Lumen turns on Nexus's WAN transport
+        // (which gets through the router this device is behind) and names the relay as a peer; `domain` is then
+        // the one the relay carries the home's topics to. Needs qosFile. Empty: none.
+        std::string relay;
+        int32_t relayPort = 0;
+        // How often the discovery (SEDP) writers repeat, which paces the repair of a lost endpoint
+        // announcement; and the participant lease, announced three times in each. 0: Nexus's default
+        // (3 s and 100 s). Both need qosFile.
+        int32_t discoveryHeartbeatMs = 0;
+        int32_t leaseS = 0;
     };
 
     // Whether this build has Nexus.
@@ -504,6 +639,20 @@ public:
     // one (`id`). The hub's answer is the Timer topic.
     bool sendTimer(const std::string &client, TimerAction action, const std::string &id, const std::string &label,
                    int64_t durationMs);
+    // Add or replace a light group whole, remove one, or switch one on or off (`group.id`). The
+    // hub's answer is the LightGroup and LightHold topics.
+    bool sendGroup(const std::string &client, GroupAction action, const LightGroupRecord &group);
+    // About to apply a scene (the hub notes its lights first), or turn a scene or group off.
+    bool sendHold(const std::string &client, HoldAction action, const std::string &kind, const std::string &sourceId);
+    // Add or replace an AV link whole, or remove one (`link.id`). The hub's answer is the AvLink topic.
+    bool sendAvLink(const std::string &client, AvLinkAction action, const AvLinkRecord &link);
+    // Ask a watch for something: on, off, a volume, a step (+1 or -1), mute, or a key. The hub's
+    // answer is the Watch topic, worked out from its parts.
+    bool sendWatch(const std::string &client, const std::string &watchId, WatchAction action, float volume, int32_t step,
+                   bool mute, const std::string &key);
+    // Change one of the hub's settings: `number` or `text`, as its kind. The hub's answer is the
+    // HubSetting topic (with `error` set when it refused).
+    bool sendSetting(const std::string &client, const std::string &name, double number, const std::string &text);
 
 private:
     struct Impl;

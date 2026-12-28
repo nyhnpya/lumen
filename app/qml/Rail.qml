@@ -123,7 +123,7 @@ Rectangle {
                 color: App.rooms.deviceCount > App.rooms.offlineCount ? Theme.ok : Theme.faint
             }
             Text {
-                text: App.manager.viaHub ? "HUB" : "LAN"
+                text: App.manager.viaHub ? "HUB" : App.hub.loading ? "···" : "LAN"
                 color: App.manager.viaHub ? Theme.accent : Theme.muted
                 font.family: Theme.fontMono
                 font.pixelSize: 10
@@ -131,7 +131,9 @@ Rectangle {
             HoverHandler { id: linkHover }
             ToolTip.visible: linkHover.hovered
             ToolTip.delay: 400
-            ToolTip.text: App.manager.viaHub ? "Through Lumen Hub over DDS (domain " + App.hub.domain + ")"
+            ToolTip.text: App.manager.viaHub ? (App.hub.viaRelay ? "Through Lumen Hub by the relay at " + App.hub.relay + " (domain " + App.hub.joinedDomain + ")"
+                                                                  : "Through Lumen Hub over DDS (domain " + App.hub.domain + ")")
+                                             : App.hub.loading ? "Loading your home from Lumen Hub"
                                              : "Directly to the lights on the local network"
             Accessible.name: ToolTip.text
         }

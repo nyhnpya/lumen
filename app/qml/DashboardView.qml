@@ -103,6 +103,38 @@ Flickable {
             }
         }
 
+        // Something to think about today: a new quote each day, the same on every screen.
+        Column {
+            id: quote
+            Layout.fillWidth: true
+            Layout.topMargin: -8
+            spacing: 6
+            readonly property var today: { Clock.date; return Quotes.forDay(new Date()) }
+            Rectangle { width: 28; height: 2; radius: 1; color: Theme.accent; opacity: 0.8 }
+            Text {
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: quote.today.text
+                color: Theme.text
+                font.family: Theme.fontDisplay
+                font.pixelSize: view.narrow ? 19 : 22
+                font.italic: true
+                lineHeight: 1.2
+            }
+            Text {
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: "— " + quote.today.by + (quote.today.from ? ", " + quote.today.from : "")
+                color: Theme.muted
+                font.family: Theme.fontBody
+                font.pixelSize: Theme.sizeSmall
+            }
+        }
+
+        LoadingBanner {
+            Layout.fillWidth: true
+        }
+
         ModelMismatchBanner {
             Layout.fillWidth: true
         }
@@ -126,10 +158,12 @@ Flickable {
                 title: "Lights"
                 glyph: Theme.icons.lights
                 section: 1
-                value: App.rooms.onCount + " on"
-                detail: App.rooms.onCount === 0 ? "All " + App.rooms.deviceCount + " off"
+                value: App.hub.loading ? "—" : App.rooms.onCount + " on"
+                detail: App.hub.loading ? "Loading…"
+                      : App.rooms.onCount === 0 ? "All " + App.rooms.deviceCount + " off"
                       : App.rooms.litRoomCount + (App.rooms.litRoomCount === 1 ? " room lit" : " rooms lit")
-                warning: App.hub.connected && !App.hub.lightsCurrent ? "Hub gone quiet"
+                warning: App.hub.loading ? ""
+                       : App.hub.connected && !App.hub.lightsCurrent ? "Hub gone quiet"
                        : App.rooms.notRespondingCount > 0 ? App.rooms.notRespondingCount + " not responding" : ""
                 glow: App.rooms.litColors.length > 0 ? App.rooms.litColors[0] : "transparent"
             }
@@ -139,8 +173,11 @@ Flickable {
                 glyph: Theme.icons.climate
                 section: 2
                 value: t && t.online ? view.degrees(t, t.temperature) : "—"
-                detail: !t ? "No thermostat yet"
+                detail: App.hub.loading ? "Loading…"
+                      : !t ? "No thermostat yet"
                       : !t.online ? t.name + " is offline"
+                      : t.wantTarget !== undefined ? "Setting to " + view.degrees(t, t.wantTarget)
+                      : t.wantLow !== undefined ? "Setting to " + view.degrees(t, t.wantLow) + "–" + view.degrees(t, t.wantHigh)
                       : t.heating ? "Heating to " + view.degrees(t, t.mode === "heat-cool" ? t.targetLow : t.target)
                       : t.cooling ? "Cooling to " + view.degrees(t, t.mode === "heat-cool" ? t.targetHigh : t.target)
                       : t.mode === "off" ? "Off"
@@ -157,8 +194,9 @@ Flickable {
                 title: "Media"
                 glyph: Theme.icons.media
                 section: 3
-                value: tvOn || appleOn || receiverOn ? "On" : "Off"
-                detail: tvOn ? (view.appName(view.tv) || view.tv.name)
+                value: App.hub.loading ? "—" : tvOn || appleOn || receiverOn ? "On" : "Off"
+                detail: App.hub.loading ? "Loading…"
+                      : tvOn ? (view.appName(view.tv) || view.tv.name)
                       : appleOn ? view.appleTv.name
                       : receiverOn ? view.receiver.name + " · " + view.receiver.input
                       : view.tv || view.receiver ? "Everything's off" : "Nothing connected yet"
@@ -170,7 +208,8 @@ Flickable {
                 glyph: Theme.icons.energy
                 section: 4
                 value: has ? Math.round(view.energy.watts) + " W" : "—"
-                detail: has ? view.kwh(view.energy.todayKwh) + " kWh today" : "Waiting for the hub"
+                detail: has ? view.kwh(view.energy.todayKwh) + " kWh today"
+                      : App.hub.loading ? "Loading…" : "Waiting for the hub"
                 glow: "transparent"
             }
         }
@@ -213,6 +252,48 @@ Flickable {
             }
         }
 
+        // Light groups ("Downstairs"): one tap switches each on or off. Making and changing them is on Lights.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: (App.hub.groups || []).length > 0
+            spacing: 12
+
+            Text {
+                text: "GROUPS"
+                color: Theme.muted
+                font.family: Theme.fontBody
+                font.pixelSize: Theme.sizeEyebrow
+                font.weight: Font.Medium
+                font.letterSpacing: 1.4
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 10
+                Repeater {
+                    model: App.hub.groups
+                    delegate: LumenButton {
+                        id: groupButton
+                        required property var modelData
+                        readonly property var online: {
+                            App.rooms.deviceCount
+                            return App.manager.allDevices().filter(d => modelData.lights.includes(d.serial) && d.online)
+                        }
+                        // On: every light in it on. A switch: pressed when on, all off; else all on.
+                        readonly property bool on: (App.hub.holds || []).some(h => h.kind === "group" && h.sourceId === modelData.id)
+                                                   || (online.length > 0 && online.every(d => d.targetPowered))
+                        kind: on ? "primary" : "normal"
+                        implicitHeight: 48
+                        leftPadding: 18
+                        rightPadding: 20
+                        text: modelData.name + (on ? " · On" : " · Off")
+                        enabled: online.length > 0
+                        onClicked: on ? App.hub.groupOff(modelData.id) : App.hub.groupOn(modelData.id)
+                        Accessible.name: (on ? "Turn off " : "Turn on ") + modelData.name
+                    }
+                }
+            }
+        }
+
         // Scenes: one tap each. The full list, and making them, is in More › Scenes.
         ColumnLayout {
             Layout.fillWidth: true
@@ -246,13 +327,16 @@ Flickable {
                         required property string name
                         required property var colors
                         readonly property bool applying: App.scenes.applying === sceneId
+                        // On: one tap turns it off, the lights back as they were before it.
+                        readonly property bool on: (App.hub.holds || []).some(h => h.kind === "scene" && h.sourceId === sceneId)
+                        kind: on ? "primary" : "normal"
                         implicitHeight: 48
                         leftPadding: 18
                         rightPadding: 20
                         text: applying ? name + " · " + App.scenes.applyDone + "/" + App.scenes.applyTotal : name
                         enabled: App.scenes.applying === "" || applying
-                        onClicked: App.scenes.apply(sceneId)
-                        Accessible.name: "Run scene " + name
+                        onClicked: on ? App.hub.sceneOff(sceneId) : App.scenes.apply(sceneId)
+                        Accessible.name: (on ? "Turn off scene " : "Run scene ") + name
                     }
                 }
             }

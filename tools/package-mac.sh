@@ -41,6 +41,21 @@ cp -R "$BUILD/app/Lumen Home.app" $STAGE/
 APP="$STAGE/Lumen Home.app"
 $QT/bin/macdeployqt $APP -qmldir=$ROOT/app/qml
 
+# The DDS Security plugins, when the app is built against a Nexus other than the installed one: its own
+# libnexus_security.dylib goes in the bundle, where Lumen Home looks first (HubLink), because the plugin
+# library must be from the same Nexus as the libnexus.a linked in. LUMEN_SECURITY_PLUGIN names the file.
+# Without it, such an app loads /usr/local/lib's plugin and crashes as it joins the hub (build 28, 2026-12-28).
+NEXUS_USED=$(sed -n 's/^nexus_DIR:[A-Z]*=//p' $BUILD/CMakeCache.txt)
+if [[ $NEXUS_USED != /usr/local/* && -z ${LUMEN_SECURITY_PLUGIN:-} ]]; then
+    echo "This build uses the Nexus in $NEXUS_USED, not the installed one: set LUMEN_SECURITY_PLUGIN to" >&2
+    echo "that Nexus's libnexus_security.dylib." >&2
+    exit 1
+fi
+if [[ -n ${LUMEN_SECURITY_PLUGIN:-} ]]; then
+    cp $LUMEN_SECURITY_PLUGIN $APP/Contents/Frameworks/libnexus_security.dylib
+    echo "Carries the security plugin from $LUMEN_SECURITY_PLUGIN"
+fi
+
 # macdeployqt copies whole import trees. Lumen uses the Basic style and none of 3D, PDF, the
 # virtual keyboard, particles or timelines, so drop those, debug symbols, and then every Qt
 # framework nothing left links to.
@@ -94,7 +109,8 @@ with open(sys.argv[1], 'wb') as f:
     plistlib.dump(components, f)
 EOF
 PKG=$OUT/Lumen-Home-$VERSION-build$BUILD_NUMBER.pkg
-# Before it: Lumen.app, as Lumen Home was called before build 17, goes, so there's one app, not two.
+# Before it: Lumen.app, as Lumen Home was called before build 17, goes, so there's one app, not two,
+# and an open Lumen Home quits; after it, the new one opens again for whoever had it open.
 APP_SCRIPTS=$BUILD/app-scripts
 rm -rf $APP_SCRIPTS && mkdir -p $APP_SCRIPTS
 cat > $APP_SCRIPTS/preinstall <<'PREINSTALL'
@@ -105,9 +121,36 @@ if [ -d "$OLD" ] && [ "$(defaults read "$OLD/Contents/Info" CFBundleIdentifier 2
     pkill -x Lumen 2>/dev/null || true
     rm -rf "$OLD"
 fi
+# A Lumen Home that's open would go on running the old build: ask it to quit (as a Quit from its menu
+# would), give it 10 s, then end it, and note who had it open so postinstall opens the new one for them.
+MARK=/private/tmp/com.federateddesigns.lumen.reopen
+rm -f "$MARK"
+for pid in $(pgrep -x "Lumen Home"); do
+    user=$(ps -o user= -p "$pid" | tr -d ' ')
+    uid=$(id -u "$user" 2>/dev/null) || continue
+    echo "$user" >> "$MARK"
+    launchctl asuser "$uid" sudo -u "$user" osascript -e 'tell application id "com.federateddesigns.lumen" to quit' \
+        >/dev/null 2>&1 || true
+done
+n=0
+while pgrep -x "Lumen Home" >/dev/null && [ $n -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
+pkill -x "Lumen Home" 2>/dev/null || true
 exit 0
 PREINSTALL
-chmod 755 $APP_SCRIPTS/preinstall
+cat > $APP_SCRIPTS/postinstall <<'POSTINSTALL'
+#!/bin/sh
+# Open the new Lumen Home for whoever had the old one open when the install began (see preinstall).
+MARK=/private/tmp/com.federateddesigns.lumen.reopen
+if [ -f "$MARK" ]; then
+    for user in $(sort -u "$MARK"); do
+        uid=$(id -u "$user" 2>/dev/null) || continue
+        launchctl asuser "$uid" sudo -u "$user" open -a "/Applications/Lumen Home.app" >/dev/null 2>&1 || true
+    done
+    rm -f "$MARK"
+fi
+exit 0
+POSTINSTALL
+chmod 755 $APP_SCRIPTS/preinstall $APP_SCRIPTS/postinstall
 pkgbuild --root $STAGE --component-plist $COMPONENTS --identifier com.federateddesigns.lumen.pkg \
          --version $VERSION.$BUILD_NUMBER --install-location /Applications --scripts $APP_SCRIPTS \
          $BUILD/Lumen-component.pkg

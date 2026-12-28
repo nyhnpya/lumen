@@ -10,11 +10,14 @@
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QtNumeric>
 
 #include <atomic>
 #include <optional>
 
 namespace lumen {
+
+class Config;
 
 // Lumen's link to Lumen Hub over Nexus DDS: joins the hub's domain, keeps the newest of what the hub
 // publishes (devices, rooms, light state and targets), and sends it commands. DeviceManager uses it
@@ -29,12 +32,24 @@ class HubLink : public QObject
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY settingsChanged)
     Q_PROPERTY(int domain READ domain WRITE setDomain NOTIFY settingsChanged)
     Q_PROPERTY(QString address READ address WRITE setAddress NOTIFY settingsChanged)
+    // Away from home: a Nexus Relay's "address:port". Set, Lumen Home reaches the hub through it, on relayDomain,
+    // and domain and address above are not used. viaRelay: whether it names an address and a port.
+    Q_PROPERTY(QString relay READ relay WRITE setRelay NOTIFY settingsChanged)
+    Q_PROPERTY(bool viaRelay READ viaRelay NOTIFY settingsChanged)
+    // Why the relay typed in Settings can't be used ("" when it can, or when there is none).
+    Q_PROPERTY(QString relayError READ relayError NOTIFY settingsChanged)
+    Q_PROPERTY(int relayDomain READ relayDomain NOTIFY settingsChanged)
+    Q_PROPERTY(int joinedDomain READ joinedDomain NOTIFY settingsChanged)   // the domain Lumen Home is on
     // "off" (not enabled, or no Nexus), "looking" (on the bus, no hub yet), "connected", "error".
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool connected READ connected NOTIFY statusChanged)
     // The hub is vouching for its lights (their liveliness, which it asserts every couple of seconds).
     // False while it's on the bus but has gone quiet: the lights show what it last reported.
     Q_PROPERTY(bool lightsCurrent READ lightsCurrent NOTIFY statusChanged)
+    // Since Lumen last joined, the home hasn't arrived from the hub yet (start-up, a new setting, back
+    // from the background). loadingSlow: and it has taken longer than Settings › Hub allows.
+    Q_PROPERTY(bool loading READ loading NOTIFY statusChanged)
+    Q_PROPERTY(bool loadingSlow READ loadingSlow NOTIFY statusChanged)
     Q_PROPERTY(QString error READ error NOTIFY statusChanged)
     Q_PROPERTY(int deviceCount READ deviceCount NOTIFY statusChanged)
     // The data model (home.idl's MODEL_VERSION): the hub's, from home_model (-1 until it says), and
@@ -91,13 +106,42 @@ class HubLink : public QObject
     // "paused", "ringing"), durationMs, endsAt (ms, while running), remainingMs (while paused),
     // rangAt (ms, once ringing), createdBy }. The hub keeps them; any screen can act on any.
     Q_PROPERTY(QVariantList timers READ timers NOTIFY timersChanged)
+    // The home's light groups ("Downstairs"), by name: { id, name, lights: [serial…] }. The hub
+    // keeps them; any screen can change them.
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
+    // The scenes and groups that are on (the hub holds their lights, to put them back when they're
+    // turned off): { id, kind ("scene" or "group"), sourceId, name, lights: [serial…], since }.
+    Q_PROPERTY(QVariantList holds READ holds NOTIFY holdsChanged)
+    // Operational: what can be watched, by name, as its parts report: { id, name, source, screen,
+    // sound, state ("on", "off", "partly"), on, volumeKnown, volume, maxVolume, muted, parts: [{
+    // device, name, role ("source", "sound", "between", "screen"), kind, input, ready, state }] }.
+    // Worked out by the hub from the wiring and what each part reports.
+    Q_PROPERTY(QVariantList watches READ watches NOTIFY watchesChanged)
+    // Engineering: the AV wiring, each { id, from, fromPort, to, toInput, signal }.
+    Q_PROPERTY(QVariantList wiring READ wiring NOTIFY wiringChanged)
+    // The home's use over time, for charts: { day, week, month }, each { by ("hour" or "day"),
+    // periods: [{ start (ms), kwh, kinds: { light: kWh, tv: kWh, … } }] }, oldest first, the
+    // current hour or day last. A range is missing until the hub has sent it.
+    Q_PROPERTY(QVariantMap energyHistory READ energyHistory NOTIFY energyHistoryChanged)
+    // The hub's own settings (model 2.6), in the hub's order, each with its description:
+    // { name ("pollIntervalMs", "tv.tv2.mac", "mail.server"), kind ("number", "text", "switch"),
+    //   value (a number, text, or for a switch true/false), group, label, unit, min, max, step,
+    //   defaultValue, choices: [text…] (empty: any text), help, applies ("now", "nextStart",
+    //   "learned": the hub learns it from the device, so it's shown, not changed), error (why the hub
+    //   refused the last change; "" none) }. Empty until the hub has sent them.
+    Q_PROPERTY(QVariantList hubSettings READ hubSettings NOTIFY hubSettingsChanged)
 
 public:
     static inline const int kDefaultDomain = 157;
+    static inline const int kRelayDomain = 151;
     static inline const int kSandboxDomain = 158;   // lumen --sandbox, away from the home hub
 
     // `persistent`: settings from and to QSettings. `qosFile`: where the peer list is written.
     explicit HubLink(bool persistent, const QString &qosFile, QObject *parent = nullptr);
+    // Timings (thermostatConfirmS) come from `config`, live; without one, the field's default.
+    // The settings, among them the discovery timing the bus joins with: joins again when those differ from
+    // what it joined with (the bus opened before the settings were read, or they were changed).
+    void setConfig(Config *config);
     ~HubLink() override;
 
     // Open the link again: on iPad, after the app was paused in the background, when the hub has
@@ -111,10 +155,18 @@ public:
     void setDomain(int domain);
     QString address() const { return m_address; }
     void setAddress(const QString &address);
+    QString relay() const { return m_relay; }
+    void setRelay(const QString &relay);
+    bool viaRelay() const { return !m_relay.isEmpty() && relayError().isEmpty(); }
+    QString relayError() const;
+    int relayDomain() const { return m_relayDomain; }
+    int joinedDomain() const { return viaRelay() ? m_relayDomain : m_domain; }
 
     QString status() const;
     bool connected() const { return m_present; }
     bool lightsCurrent() const { return m_lightsLive; }
+    bool loading() const { return available() && m_enabled && m_error.isEmpty() && !m_homeArrived; }
+    bool loadingSlow() const { return loading() && m_slow; }
     int modelMajor() const { return m_model.major; }
     int modelMinor() const { return m_model.minor; }
     QString hubVersion() const { return QString::fromStdString(m_model.hubVersion); }
@@ -151,8 +203,10 @@ public:
     Q_INVOKABLE bool receiverSoundMode(const QString &id, const QString &mode);
 
     QVariantList thermostats() const;
-    // Ask a thermostat for something (°C); what it reports back shows in `thermostats`.
-    // @return false if the hub isn't connected or the send fails.
+    // Ask a thermostat for something (°C); what it reports back shows in `thermostats`. A target or
+    // range asked for is kept as asked (wantTarget, wantLow, wantHigh in `thermostats`) until the
+    // thermostat reports it, or until Config's thermostatConfirmS passes (then `unconfirmed` is set
+    // until the next ask). @return false if the hub isn't connected or the send fails.
     Q_INVOKABLE bool thermostatTarget(const QString &id, double celsius);
     Q_INVOKABLE bool thermostatRange(const QString &id, double low, double high);
     Q_INVOKABLE bool thermostatMode(const QString &id, const QString &mode);
@@ -181,6 +235,41 @@ public:
     Q_INVOKABLE void cancelTimer(const QString &id);
     // Silences a ringing timer, on every screen.
     Q_INVOKABLE void dismissTimer(const QString &id);
+    QVariantList groups() const;
+    // Adds a light group (`id` empty) or replaces one, with these lights (serials).
+    // @return false if the hub isn't connected or there's no name.
+    Q_INVOKABLE bool putGroup(const QString &id, const QString &name, const QStringList &serials);
+    Q_INVOKABLE void removeGroup(const QString &id);
+    // Switches a group's lights on; off puts them back as they were before (or all off).
+    Q_INVOKABLE void groupOn(const QString &id);
+    Q_INVOKABLE void groupOff(const QString &id);
+    QVariantList holds() const;
+    QVariantList watches() const;
+    QVariantList wiring() const;
+    // Ask a watch for something; what its parts report back shows in `watches`. Power turns every
+    // part on or off; volume, a step and mute go to whatever makes the sound; a key to the source.
+    // @return false if the hub isn't connected or the send fails.
+    Q_INVOKABLE bool watchPower(const QString &id, bool on);
+    Q_INVOKABLE bool watchVolume(const QString &id, double volume);
+    Q_INVOKABLE bool watchStep(const QString &id, int direction);
+    Q_INVOKABLE bool watchMute(const QString &id, bool on);
+    Q_INVOKABLE bool watchKey(const QString &id, const QString &key);
+    // Engineering: add or replace a link (`id` empty: a new one), or remove one.
+    Q_INVOKABLE bool putLink(const QString &id, const QString &from, const QString &fromPort, const QString &to,
+                             const QString &toInput, const QString &signal);
+    Q_INVOKABLE bool removeLink(const QString &id);
+    QVariantMap energyHistory() const;
+    QVariantList hubSettings() const;
+    // Asks the hub to change one of its settings: a number (or true/false for a switch), or text. The
+    // hub checks it against the setting's description; what it settles on shows in `hubSettings`.
+    // @return false if the hub isn't connected, there's no such setting, or it's learned.
+    Q_INVOKABLE bool setHubSetting(const QString &name, const QVariant &value);
+    // Whether the hub holds this scene or group (it's on). `kind`: "scene" or "group".
+    Q_INVOKABLE bool isHeld(const QString &kind, const QString &sourceId) const;
+    // About to apply a scene: the hub notes how its lights are first (SceneStore does this).
+    bool holdScene(const QString &sceneId);
+    // Turns a scene off: its lights back as they were before it.
+    Q_INVOKABLE void sceneOff(const QString &sceneId);
     // Ask a TV for something; what it does shows in `tvs`. Keys: up, down, left, right, select,
     // back, home, menu, volumeUp, volumeDown, mute, play, pause, stop, rewind, forward, channelUp,
     // channelDown, info, source. Inputs: HDMI (the next HDMI, pressed again). @return false if the hub isn't connected
@@ -226,6 +315,12 @@ signals:
     void weatherSearchChanged();
     void computersChanged();
     void timersChanged();
+    void groupsChanged();
+    void watchesChanged();
+    void wiringChanged();
+    void holdsChanged();
+    void energyHistoryChanged();
+    void hubSettingsChanged();
     void modelChanged();
 
 private:
@@ -246,12 +341,29 @@ private:
     static constexpr int kRejoinMs = 120000;
     QTimer m_rejoin;
     QElapsedTimer m_looking;
+    // Since the bus was last opened, to log how long finding the hub and its first data take.
+    // The discovery timing the bus last joined with.
+    int m_joinedHeartbeatMs = 0;
+    int m_joinedLeaseS = 0;
+    QElapsedTimer m_opened;
+    bool m_loggedFound = false;
+    bool m_loggedData = false;
     bool m_enabled = true;
     int m_domain = kDefaultDomain;
     QString m_address;
+    // Away from home (settings hub/relay and hub/relayDomain): a Nexus Relay's "address:port", and the domain it
+    // carries the home's topics to. With a relay, Lumen joins that domain through it instead of m_domain.
+    QString m_relay;
+    int m_relayDomain = kRelayDomain;
+    // m_relay's port, or 0 when it doesn't name an address and a port; and its address.
+    int relayPort() const;
+    QString relayAddress() const;
     QString m_error;
     bool m_present = false;
     bool m_lightsLive = true;
+    bool m_homeArrived = false;   // the hub and its lights, since the last join
+    bool m_slow = false;          // ...and they took longer than HubSlowS
+    QTimer m_slowTimer;
     hub::ModelRecord m_model;
     bool m_keepsScenes = false;
     hub::Bus m_bus;
@@ -265,12 +377,36 @@ private:
     QHash<QString, hub::SceneRecord> m_scenes;
     QHash<QString, hub::AvReceiverRecord> m_receivers;
     QHash<QString, hub::ThermostatRecord> m_thermostats;
+    // What this app asked a thermostat for (°C, NaN: nothing), kept until the thermostat reports it.
+    struct ThermostatWant
+    {
+        double target = qQNaN();
+        double low = qQNaN();
+        double high = qQNaN();
+        QElapsedTimer since;
+        bool unconfirmed = false;   // the wait ran out without the thermostat reporting it
+    };
+    QHash<QString, ThermostatWant> m_thermostatWants;
+    QTimer m_thermostatWait;
+    Config *m_config = nullptr;
+    int thermostatConfirmMs() const;
+    int discoveryHeartbeatMs() const;
+    int leaseS() const;
+    int slowS() const;
+    // Lets go of what the thermostats now report; with `expire`, also of what has waited too long.
+    bool settleThermostats(bool expire);
     QHash<QString, hub::TvRecord> m_tvs;
     std::optional<hub::EnergyRecord> m_energy;
     QHash<QString, hub::WeatherRecord> m_weather;
     std::optional<hub::WeatherSearchRecord> m_weatherSearch;   // this app's
     QHash<QString, hub::ComputerRecord> m_computers;
     QHash<QString, hub::TimerRecord> m_timers;
+    QHash<QString, hub::LightGroupRecord> m_groups;
+    QHash<QString, hub::WatchRecord> m_watches;
+    QHash<QString, hub::AvLinkRecord> m_links;
+    QHash<QString, hub::HoldRecord> m_holds;
+    QHash<QString, hub::EnergyHistoryRecord> m_energyHistory;
+    QHash<QString, hub::HubSettingRecord> m_settings;
     QString m_searchText;   // asked; busy until the hub's answer to it comes
     bool m_searchBusy = false;
     hub::PlaceRecord m_place;

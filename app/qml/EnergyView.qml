@@ -6,7 +6,7 @@ import LumenApp
 // Energy: what the house uses, estimated by Lumen Hub from each device's published power figures.
 // The whole home's figure first, large (now, today or this month), and under it what makes it up:
 // tap a part to break it down further (home → system → room → light), the crumbs lead back up.
-// Then a bar per month for the whole home.
+// Then the day, week or month by system over time, and a bar per month for the whole home.
 Flickable {
     id: view
 
@@ -27,17 +27,19 @@ Flickable {
     property int picked: -1
     readonly property int shownMonth: picked >= 0 && picked < months.length ? picked : months.length - 1
 
-    // The hub's chart colours (validated together on the dark surface), one per system. Computers'
-    // magenta adds no pair harder to tell apart than TV and Climate already are; every row is labelled.
+    // The hub's chart colours, one per system, validated as all pairs on the dark surface (the
+    // trend chart's lines can cross any other): Entertainment takes teal, as TV's orange sits too
+    // close to Climate's amber. Every row and line is labelled.
     readonly property var systems: [
         { key: "light", name: "Lights", color: "#338ced" },
-        { key: "tv", name: "TV", color: "#e76624" },
-        { key: "receiver", name: "Stereo", color: "#00a888" },
+        { key: "entertainment", name: "Entertainment", color: "#00a888" },
         { key: "climate", name: "Climate", color: "#d28e05" },
         { key: "computer", name: "Computers", color: "#d45bbf" },
     ]
+    // A device's system: the TVs, the Apple TVs and the stereo are Entertainment.
+    function systemKey(kind) { return ["tv", "appletv", "receiver"].includes(kind) ? "entertainment" : kind }
     function system(kind) {
-        return systems.find(s => s.key === (kind === "appletv" ? "tv" : kind)) || { name: kind, color: Theme.muted }
+        return systems.find(s => s.key === systemKey(kind)) || { name: kind, color: Theme.muted }
     }
 
     // What's measured: watts now, or kWh today or this month.
@@ -67,7 +69,7 @@ Flickable {
     readonly property var level: {
         const m = metric
         const at = path
-        let items = devices.map(d => ({ d: d, sys: system(d.kind), sysKey: d.kind === "appletv" ? "tv" : d.kind,
+        let items = devices.map(d => ({ d: d, sys: system(d.kind), sysKey: systemKey(d.kind),
                                         room: roomOf[d.id] || { key: "", name: "No room" } }))
         let parts = []
         const group = (keyOf, make) => {
@@ -403,6 +405,16 @@ Flickable {
                         }
                     }
                 }
+            }
+        }
+
+        // Use over time, by system: the day by hour, the week and month by day.
+        Panel {
+            visible: view.has
+            Layout.fillWidth: true
+            EnergyTrend {
+                width: parent.width
+                systems: view.systems
             }
         }
 

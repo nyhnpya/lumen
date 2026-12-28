@@ -98,6 +98,23 @@ constexpr std::array<Config::Field, Config::KeyCount> kFields{ {
       "With no touch, click, key or scroll for this long, Lumen closes the light drawer and shows Home. An "
       "editor or other window that's open gets four times as long first, so work in it isn't lost to a "
       "pause. 0 stays where you left it." },
+    { "screenSaverAfterS", "Screen", "Screen saver after", "s", 0, 3'600, 5, 60,
+      "With Home showing and no touch, click, key or scroll for this long, Lumen shows its screen saver: "
+      "the logo, the time and date, and the weather. A touch brings Home back. 0 never shows it." },
+    { "thermostatConfirmS", "Climate", "Wait for a thermostat to confirm", "s", 5, 600, 5, 90,
+      "A temperature you ask for shows, marked as asked, until the thermostat reports it. If it hasn't after this "
+      "long, Lumen shows what the thermostat reports again and says it didn't take." },
+    { "hubDiscoveryHeartbeatMs", "Hub", "Repeat what this app offers and wants every", "ms", 100, 10'000, 100, 3'000,
+      "How soon a lost discovery message (which topics this app writes and reads) is sent again. The hub's "
+      "data and commands flow only once both sides have heard these, so a shorter time finds the hub sooner "
+      "after a loss, but on 2026-12-25 0.5 s found the hub no sooner and sometimes not at all. Takes effect the next time Lumen joins the hub." },
+    { "hubLeaseS", "Hub", "Forget this app when it goes quiet for", "s", 5, 600, 5, 100,
+      "How long the hub keeps sending to this app after it stops being heard (closed, asleep, off the "
+      "network). The hub stops wasting Wi-Fi on it after this long. Lumen announces itself three times in "
+      "each lease. Takes effect the next time Lumen joins the hub." },
+    { "hubSlowS", "Hub", "Say the hub hasn't answered after", "s", 3, 300, 1, 15,
+      "While Lumen starts, Home says \"Loading your home…\". If Lumen Hub still hasn't sent the home after this "
+      "long, it says the hub hasn't answered yet, and where Lumen is looking for it." },
 } };
 
 } // namespace

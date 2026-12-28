@@ -52,7 +52,8 @@ Flickable {
                 Layout.alignment: Qt.AlignBottom
                 spacing: 4
                 Text {
-                    text: (App.manager.viaHub ? "EVERY ROOM · THROUGH LUMEN HUB" : "EVERY ROOM · ON THE LOCAL NETWORK")
+                    text: (App.manager.viaHub ? "EVERY ROOM · THROUGH LUMEN HUB"
+                           : App.hub.loading ? "EVERY ROOM · LOADING" : "EVERY ROOM · ON THE LOCAL NETWORK")
                     color: Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeEyebrow
@@ -87,6 +88,10 @@ Flickable {
             }
         }
 
+        LoadingBanner {
+            Layout.fillWidth: true
+        }
+
         HubQuietBanner {
             Layout.fillWidth: true
         }
@@ -102,6 +107,48 @@ Flickable {
             text: "Adjust all lights"
             enabled: App.rooms.deviceCount > App.rooms.offlineCount
             onClicked: view.openGroup("All lights", App.manager.allDevices())
+        }
+
+        // Groups: lights from any rooms the household names ("Downstairs"), kept by Lumen Hub.
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: App.hub.connected
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    text: "GROUPS"
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.weight: Font.Medium
+                    font.letterSpacing: 1.4
+                }
+                Item { Layout.fillWidth: true }
+                LumenButton {
+                    kind: "ghost"
+                    text: "+ New group"
+                    onClicked: groupEditor.openNew()
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                visible: (App.hub.groups || []).length > 0
+                spacing: roomGrid.gap
+                Repeater {
+                    model: App.hub.groups
+                    delegate: GroupCard {
+                        required property var modelData
+                        group: modelData
+                        width: roomGrid.cellWidth
+                        height: 92
+                        onAdjust: view.openGroup(modelData.name, devices)
+                        onEdit: groupEditor.openGroup(modelData)
+                    }
+                }
+            }
         }
 
         // Rooms: every room, in the same place whether it's on or off. Expanding one opens its lights in a
@@ -283,6 +330,8 @@ Flickable {
                                                                    view.contentY + step))
         }
     }
+
+    GroupEditor { id: groupEditor }
 
     // A copy in progress, then how it went; pinned to the bottom of Home.
     CopyBar {

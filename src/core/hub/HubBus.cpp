@@ -45,6 +45,17 @@ DATABUS_TYPE_NS(home, ModelInfo, id);
 DATABUS_TYPE_NS(home, ComputerCommand);
 DATABUS_TYPE_NS(home, Timer, id);
 DATABUS_TYPE_NS(home, TimerCommand);
+DATABUS_TYPE_NS(home, LightGroup, id);
+DATABUS_TYPE_NS(home, LightGroupCommand);
+DATABUS_TYPE_NS(home, AvLink, id);
+DATABUS_TYPE_NS(home, AvLinkCommand);
+DATABUS_TYPE_NS(home, Watch, id);
+DATABUS_TYPE_NS(home, WatchCommand);
+DATABUS_TYPE_NS(home, LightHold, id);
+DATABUS_TYPE_NS(home, LightHoldCommand);
+DATABUS_TYPE_NS(home, EnergyHistory, range);
+DATABUS_TYPE_NS(home, HubSetting, name);
+DATABUS_TYPE_NS(home, HubSettingCommand);
 
 namespace lumen::hub {
 
@@ -118,8 +129,16 @@ void writeSecurity(std::ofstream &out, const std::string &dir, const std::string
 
 // The participant QoS that names where Lumen announces itself: this host, the multicast group, and
 // the hub's address; and its DDS Security when `security` names a directory.
-bool writeQos(const std::string &path, const std::vector<std::string> &peers, const std::string &security,
-              const std::string &securityPlugin)
+// A QoS Duration_t element: whole seconds and the nanoseconds left over.
+std::string duration(const char *name, int64_t ms)
+{
+    return std::string("          <") + name + "><sec>" + std::to_string(ms / 1000) + "</sec><nanosec>"
+           + std::to_string((ms % 1000) * 1000000) + "</nanosec></" + name + ">\n";
+}
+
+bool writeQos(const std::string &path, const std::vector<std::string> &peers, const std::string &relay,
+              int32_t relayPort, const std::string &security, const std::string &securityPlugin,
+              int32_t discoveryHeartbeatMs, int32_t leaseS)
 {
     std::ofstream out(path, std::ios::trunc);
     out << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -137,15 +156,32 @@ bool writeQos(const std::string &path, const std::vector<std::string> &peers, co
 #endif
     for (const std::string &peer : peers)
         out << "            <peer><address>" << peer << "</address></peer>\n";
-    out << "          </initial_peers>\n"
-           "        </discovery>\n"
+    // A Nexus Relay outside this network: reached at its public address and port over the WAN transport.
+    if (!relay.empty())
+        out << "            <peer><transport>udpv4_wan</transport><address>" << relay << "</address><port>"
+            << relayPort << "</port></peer>\n";
+    out << "          </initial_peers>\n";
+    // Nexus repairs a lost endpoint announcement only on its SEDP heartbeat (3 s by default). With DDS Security
+    // the first of them often arrive before the keys to read them and are dropped, so that period is most of
+    // the wait to find the hub.
+    if (discoveryHeartbeatMs > 0)
+        out << duration("sedp_announcement_period", discoveryHeartbeatMs);
+    // The hub keeps sending to a participant until its lease runs out (100 s by default), on Wi-Fi it needs;
+    // the SPDP announcement must come more often than the lease, so three times in each.
+    if (leaseS > 0) {
+        out << duration("lease_duration", int64_t(leaseS) * 1000);
+        out << duration("announcement_period", int64_t(leaseS) * 1000 / 3);
+    }
+    out << "        </discovery>\n"
            // Not 169.254.x (a cable to a Mac, or a missing DHCP lease) or 192.0.0.x (an iPhone's IPv4 over
            // IPv6-only cellular): Nexus can list either first, and peers send discovery to the first, where
            // it's lost (nexus_dds#487).
            "        <transport>\n"
            "          <ignored_interfaces><interface>169.254.</interface><interface>192.0.0.</interface>"
-           "</ignored_interfaces>\n"
-           "        </transport>\n";
+           "</ignored_interfaces>\n";
+    if (!relay.empty())
+        out << "          <udpv4_wan>true</udpv4_wan>\n";
+    out << "        </transport>\n";
     if (!security.empty())
         writeSecurity(out, security, securityPlugin);
     out << "      </domain_participant_qos>\n"
@@ -390,6 +426,113 @@ TimerRecord toRecord(const home::Timer &s)
     return r;
 }
 
+HubSettingRecord toRecord(const home::HubSetting &s)
+{
+    HubSettingRecord r;
+    r.name = s.name;
+    r.kind = static_cast<HubSettingKind>(s.kind);
+    r.number = s.number;
+    r.text = s.text;
+    r.group = s.group;
+    r.label = s.label;
+    r.unit = s.unit;
+    r.min = s.min;
+    r.max = s.max;
+    r.step = s.step;
+    r.defaultNumber = s.default_number;
+    r.defaultText = s.default_text;
+    r.choices = s.choices;
+    r.help = s.help;
+    r.applies = static_cast<HubSettingApplies>(s.applies);
+    r.order = s.order;
+    r.error = s.error;
+    r.updated = s.updated;
+    return r;
+}
+
+AvLinkRecord toRecord(const home::AvLink &s)
+{
+    AvLinkRecord r;
+    r.id = s.id;
+    r.from = s.from_device;
+    r.fromPort = s.from_port;
+    r.to = s.to_device;
+    r.toInput = s.to_input;
+    r.signal = s.signal;
+    return r;
+}
+
+WatchRecord toRecord(const home::Watch &s)
+{
+    WatchRecord r;
+    r.id = s.id;
+    r.name = s.name;
+    r.source = s.source;
+    r.screen = s.screen;
+    r.sound = s.sound;
+    r.state = s.state;
+    for (uint32_t i = 0; i < s.parts.length; ++i) {
+        const home::WatchPart &p = s.parts[i];
+        WatchPartRecord part;
+        part.device = p.device;
+        part.name = p.name;
+        part.role = p.role;
+        part.kind = p.kind;
+        part.input = p.input;
+        part.ready = p.ready;
+        part.state = p.state;
+        r.parts.push_back(part);
+    }
+    r.volumeKnown = s.volume_known;
+    r.volume = s.volume;
+    r.maxVolume = s.max_volume;
+    r.muted = s.muted;
+    return r;
+}
+
+LightGroupRecord toRecord(const home::LightGroup &s)
+{
+    LightGroupRecord r;
+    r.id = s.id;
+    r.name = s.name;
+    for (uint32_t i = 0; i < s.lights.length; ++i)
+        r.lights.emplace_back(s.lights[i]);
+    r.created = s.created;
+    r.modified = s.modified;
+    return r;
+}
+
+EnergyHistoryRecord toRecord(const home::EnergyHistory &s)
+{
+    EnergyHistoryRecord r;
+    r.range = s.range;
+    r.by = s.by;
+    for (uint32_t i = 0; i < s.periods.length; ++i) {
+        const home::EnergyPeriod &p = s.periods[i];
+        EnergyPeriodRecord out;
+        out.start = p.start;
+        out.wh = p.wh;
+        for (uint32_t k = 0; k < p.kinds.length; ++k)
+            out.kinds.emplace_back(std::string(p.kinds[k].kind), double(p.kinds[k].wh));
+        r.periods.push_back(std::move(out));
+    }
+    r.updated = s.updated;
+    return r;
+}
+
+HoldRecord toRecord(const home::LightHold &s)
+{
+    HoldRecord r;
+    r.id = s.id;
+    r.kind = s.kind;
+    r.sourceId = s.source_id;
+    r.name = s.name;
+    for (uint32_t i = 0; i < s.lights.length; ++i)
+        r.lights.emplace_back(s.lights[i]);
+    r.since = s.since;
+    return r;
+}
+
 WeatherSearchRecord toRecord(const home::WeatherSearch &s)
 {
     WeatherSearchRecord r;
@@ -488,6 +631,17 @@ struct Bus::Impl
         , computerCommands(databus::writer, "home_computer_command", databus::intent::event, where)
         , timers(databus::observer, "home_timer", databus::intent::state, where)
         , timerCommands(databus::writer, "home_timer_command", databus::intent::event, where)
+        , groups(databus::observer, "home_light_group", databus::intent::state, where)
+        , groupCommands(databus::writer, "home_light_group_command", databus::intent::event, where)
+        , holds(databus::observer, "home_light_hold", databus::intent::state, where)
+        , holdCommands(databus::writer, "home_light_hold_command", databus::intent::event, where)
+        , energyHistory(databus::observer, "home_energy_history", databus::intent::state, where)
+        , avLinks(databus::observer, "home_av_link", databus::intent::state, where)
+        , avLinkCommands(databus::writer, "home_av_link_command", databus::intent::event, where)
+        , watches(databus::observer, "home_watch", databus::intent::state, where)
+        , watchCommands(databus::writer, "home_watch_command", databus::intent::event, where)
+        , settings(databus::observer, "home_hub_setting", databus::intent::state, where)
+        , settingCommands(databus::writer, "home_hub_setting_command", databus::intent::event, where)
     {
     }
 
@@ -517,6 +671,17 @@ struct Bus::Impl
     databus::topic<home::ComputerCommand> computerCommands;
     databus::topic<home::Timer> timers;
     databus::topic<home::TimerCommand> timerCommands;
+    databus::topic<home::LightGroup> groups;
+    databus::topic<home::LightGroupCommand> groupCommands;
+    databus::topic<home::LightHold> holds;
+    databus::topic<home::LightHoldCommand> holdCommands;
+    databus::topic<home::EnergyHistory> energyHistory;
+    databus::topic<home::AvLink> avLinks;
+    databus::topic<home::AvLinkCommand> avLinkCommands;
+    databus::topic<home::Watch> watches;
+    databus::topic<home::WatchCommand> watchCommands;
+    databus::topic<home::HubSetting> settings;
+    databus::topic<home::HubSettingCommand> settingCommands;
     std::atomic<int32_t> hubReaders{ 0 };
     std::atomic<int32_t> sceneReaders{ 0 };
     std::atomic<int32_t> lightWritersNotAlive{ 0 };
@@ -555,7 +720,8 @@ bool Bus::open(const Options &o, std::string *error)
         return false;
     }
     if (!o.qosFile.empty()) {
-        if (!writeQos(o.qosFile, o.peers, o.security, o.securityPlugin)
+        if (!writeQos(o.qosFile, o.peers, o.relay, o.relayPort, o.security, o.securityPlugin,
+                      o.discoveryHeartbeatMs, o.leaseS)
             || !m->devices.load_config(o.qosFile.c_str(), kProfile).ok()) {
             *error = "can't write the hub's peer list to " + o.qosFile;
             m.reset();
@@ -563,9 +729,11 @@ bool Bus::open(const Options &o, std::string *error)
         }
     }
 
-    // History from the persistence service and the hub: the newest of each light and room.
+    // What's there already: the configuration from the persistence service and the hub (PERSISTENT),
+    // the state from the hub (TRANSIENT_LOCAL, model 2.5). A TRANSIENT_LOCAL reader matches both; a
+    // PERSISTENT one would miss the hub's state.
     const auto stored = [this](auto &topic) {
-        topic.guarantees.persistent();
+        topic.guarantees.transient_local();
         topic.history_depth(2);   // the data, and a notification without data after it
         topic.watch.on_data_available = [this] {
             if (onActivity)
@@ -590,16 +758,24 @@ bool Bus::open(const Options &o, std::string *error)
     stored(m->receivers);
     stored(m->thermostats);
     stored(m->tvs);
-    // Energy and weather change often: the persistence service keeps the newest of each, the same
-    // PERSISTENT contract as the rest.
+    // Energy and weather: state, the newest of each from the hub.
     stored(m->energy);
     stored(m->weather);
-    // The home's computers, kept the same way.
+    // The home's computers: each one's last report, from the hub.
     stored(m->computers);
-    // Timers, kept the same way while each is set (model 2.1).
+    // Timers, while each is set (model 2.1).
     stored(m->timers);
+    // Light groups, kept like scenes (model 2.2).
+    stored(m->groups);
+    stored(m->holds);
+    stored(m->energyHistory);
+    // The AV wiring (engineering) and the watches (operational), kept the same way (model 2.3).
+    stored(m->avLinks);
+    stored(m->watches);
     // Which version of the data model the hub speaks.
     stored(m->models);
+    // The hub's own settings (model 2.6), kept like the rest of its configuration.
+    stored(m->settings);
     // A search is a moment's question: each client's latest while the hub runs (TRANSIENT_LOCAL).
     m->weatherSearches.guarantees.transient_local();
     m->weatherSearches.history_depth(1);
@@ -645,7 +821,18 @@ bool Bus::open(const Options &o, std::string *error)
                                    std::pair{ "home_model", m->models.join() },
                                    std::pair{ "home_computer_command", m->computerCommands.join() },
                                    std::pair{ "home_timer", m->timers.join() },
-                                   std::pair{ "home_timer_command", m->timerCommands.join() } }) {
+                                   std::pair{ "home_timer_command", m->timerCommands.join() },
+                                   std::pair{ "home_light_group", m->groups.join() },
+                                   std::pair{ "home_light_group_command", m->groupCommands.join() },
+                                   std::pair{ "home_light_hold", m->holds.join() },
+                                   std::pair{ "home_light_hold_command", m->holdCommands.join() },
+                                   std::pair{ "home_energy_history", m->energyHistory.join() },
+                                   std::pair{ "home_av_link", m->avLinks.join() },
+                                   std::pair{ "home_av_link_command", m->avLinkCommands.join() },
+                                   std::pair{ "home_watch", m->watches.join() },
+                                   std::pair{ "home_watch_command", m->watchCommands.join() },
+                                   std::pair{ "home_hub_setting", m->settings.join() },
+                                   std::pair{ "home_hub_setting_command", m->settingCommands.join() } }) {
         if (!s.ok()) {
             *error = std::string("can't join ") + name + ": " + s.message();
             close();
@@ -770,6 +957,44 @@ Updates Bus::take()
             u.goneTimers.push_back(row.key());
         else if (row.data().id[0] != '\0')
             u.timers.push_back(toRecord(row.data()));
+    }
+    for (const auto &row : m->groups.updates()) {
+        if (row.is_disposed())
+            u.goneGroups.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.groups.push_back(toRecord(row.data()));
+    }
+    for (const auto &row : m->holds.updates()) {
+        if (row.is_disposed())
+            u.goneHolds.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.holds.push_back(toRecord(row.data()));
+    }
+    for (const auto &row : m->avLinks.updates()) {
+        if (row.is_disposed())
+            u.goneAvLinks.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.avLinks.push_back(toRecord(row.data()));
+    }
+    for (const auto &row : m->watches.updates()) {
+        if (row.is_disposed())
+            u.goneWatches.push_back(row.key());
+        else if (row.data().id[0] != '\0')
+            u.watches.push_back(toRecord(row.data()));
+    }
+    // updates() hands back 64 samples at most (databus reads in batches of its sequences' MAX, 2026-12-27),
+    // fewer than the hub has settings: read until there are no more.
+    for (auto rows = m->settings.updates(); !rows.empty(); rows = m->settings.updates()) {
+        for (const auto &row : rows) {
+            if (row.is_disposed())
+                u.goneSettings.push_back(row.key());
+            else if (row.data().name[0] != '\0')
+                u.settings.push_back(toRecord(row.data()));
+        }
+    }
+    for (const auto &row : m->energyHistory.updates()) {
+        if (!row.is_disposed() && row.data().range[0] != '\0')
+            u.energyHistory.push_back(toRecord(row.data()));
     }
     for (const auto &row : m->models.updates()) {
         if (!row.is_disposed() && row.data().id[0] != '\0') {
@@ -920,6 +1145,81 @@ bool Bus::sendTimer(const std::string &client, TimerAction action, const std::st
     copyText(c.label, label);
     c.duration_ms = durationMs;
     return m->timerCommands.put(c).ok();
+}
+
+bool Bus::sendGroup(const std::string &client, GroupAction action, const LightGroupRecord &group)
+{
+    if (!m)
+        return false;
+    auto c = std::make_unique<home::LightGroupCommand>();   // big: not on the stack
+    copyText(c->client, client);
+    c->action = static_cast<home::LightGroupAction>(action);
+    copyText(c->group.id, group.id);
+    copyText(c->group.name, group.name);
+    c->group.lights.length = 0;
+    for (const std::string &light : group.lights) {
+        if (c->group.lights.length >= 128)
+            break;
+        copyText(c->group.lights.data[c->group.lights.length], light);
+        c->group.lights.length += 1;
+    }
+    return m->groupCommands.put(*c).ok();
+}
+
+bool Bus::sendSetting(const std::string &client, const std::string &name, double number, const std::string &text)
+{
+    if (!m)
+        return false;
+    auto c = std::make_unique<home::HubSettingCommand>();
+    copyText(c->client, client);
+    copyText(c->name, name);
+    c->number = number;
+    copyText(c->text, text);
+    return m->settingCommands.put(*c).ok();
+}
+
+bool Bus::sendAvLink(const std::string &client, AvLinkAction action, const AvLinkRecord &link)
+{
+    if (!m)
+        return false;
+    home::AvLinkCommand c{};
+    copyText(c.client, client);
+    c.action = static_cast<home::AvLinkAction>(action);
+    copyText(c.link.id, link.id);
+    copyText(c.link.from_device, link.from);
+    copyText(c.link.from_port, link.fromPort);
+    copyText(c.link.to_device, link.to);
+    copyText(c.link.to_input, link.toInput);
+    copyText(c.link.signal, link.signal.empty() ? std::string("av") : link.signal);
+    return m->avLinkCommands.put(c).ok();
+}
+
+bool Bus::sendWatch(const std::string &client, const std::string &watchId, WatchAction action, float volume, int32_t step,
+                    bool mute, const std::string &key)
+{
+    if (!m)
+        return false;
+    home::WatchCommand c{};
+    copyText(c.client, client);
+    copyText(c.watch_id, watchId);
+    c.action = static_cast<home::WatchAction>(action);
+    c.volume = volume;
+    c.step = step;
+    c.mute = mute;
+    copyText(c.key, key);
+    return m->watchCommands.put(c).ok();
+}
+
+bool Bus::sendHold(const std::string &client, HoldAction action, const std::string &kind, const std::string &sourceId)
+{
+    if (!m)
+        return false;
+    home::LightHoldCommand c;
+    copyText(c.client, client);
+    c.action = static_cast<home::LightHoldAction>(action);
+    copyText(c.kind, kind);
+    copyText(c.source_id, sourceId);
+    return m->holdCommands.put(c).ok();
 }
 
 bool Bus::sendPlace(const std::string &client, const PlaceRecord &place)

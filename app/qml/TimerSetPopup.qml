@@ -120,7 +120,7 @@ Popup {
             spacing: 10
             Text {
                 Layout.fillWidth: true
-                text: App.hub.connected ? "" : "Lumen Hub isn't connected."
+                text: App.hub.connected ? "" : App.hub.loading ? "Loading your home…" : "Lumen Hub isn't connected."
                 color: Theme.warn
                 font.family: Theme.fontBody
                 font.pixelSize: Theme.sizeSmall

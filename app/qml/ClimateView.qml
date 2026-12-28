@@ -4,7 +4,8 @@ import QtQuick.Layouts
 import LumenApp
 
 // Climate: the Nest thermostats Lumen Hub reaches. What shows is what Nest last reported; a change
-// asks the hub, over DDS, and Nest's answer redraws it. Signing the hub in to Nest happens on the
+// asks the hub, over DDS, and Nest's answer redraws it. A temperature being set shows as set (in the
+// accent colour): first while +/- presses gather, then, sent, until Nest reports it. Signing the hub in to Nest happens on the
 // hub's web page (it takes a browser sign-in), so this only says where.
 Flickable {
     id: view
@@ -13,6 +14,53 @@ Flickable {
     readonly property var thermostats: App.hub.thermostats
     // A run of +/- presses sends once, this long after the last.
     property int sendDelayMs: 700
+    // Pressed, not yet sent: { "<thermostat id>": { target } or { low, high } } in its scale. Kept
+    // here, not on a card, so a redraw of the cards mid-run loses nothing.
+    property var held: ({})
+
+    function thermostat(id) { return thermostats.find(t => t.id === id) }
+    // What a setpoint shows, in the thermostat's scale: pressed, else asked for, else reported.
+    function value(t, which) {
+        const h = held[t.id]
+        if (h && h[which] !== undefined)
+            return h[which]
+        const want = t[which === "target" ? "wantTarget" : which === "low" ? "wantLow" : "wantHigh"]
+        if (want !== undefined)
+            return shown(t, want)
+        return shown(t, which === "target" ? t.target : which === "low" ? t.targetLow : t.targetHigh)
+    }
+    function setting(t, which) {
+        return (held[t.id] && held[t.id][which] !== undefined)
+               || t[which === "target" ? "wantTarget" : which === "low" ? "wantLow" : "wantHigh"] !== undefined
+    }
+    function nudge(t, which, direction) {
+        const all = Object.assign({}, held)
+        const h = Object.assign({}, all[t.id] || {})
+        h[which] = value(t, which) + direction * (t.scale === "F" ? 1 : 0.5)
+        all[t.id] = h
+        held = all
+        send.restart()
+    }
+
+    Timer {
+        id: send
+        interval: view.sendDelayMs
+        onTriggered: {
+            const all = view.held
+            view.held = ({})
+            for (const id in all) {
+                const t = view.thermostat(id)
+                if (!t)
+                    continue
+                const h = all[id]
+                if (h.target !== undefined)
+                    App.hub.thermostatTarget(id, view.toCelsius(t, h.target))
+                else
+                    App.hub.thermostatRange(id, view.toCelsius(t, h.low !== undefined ? h.low : view.value(t, "low")),
+                                            view.toCelsius(t, h.high !== undefined ? h.high : view.value(t, "high")))
+            }
+        }
+    }
 
     contentWidth: width
     contentHeight: column.implicitHeight + topMargin + bottomMargin
@@ -81,33 +129,6 @@ Flickable {
                 required property var modelData
                 readonly property var t: modelData
                 readonly property color glow: t.heating ? "#ff8c50" : t.cooling ? Theme.info : "transparent"
-                // Set here, not yet sent: { target } or { low, high } in the thermostat's scale.
-                property var held: ({})
-
-                function value(which) {
-                    return held[which] !== undefined ? held[which]
-                         : view.shown(t, which === "target" ? t.target : which === "low" ? t.targetLow : t.targetHigh)
-                }
-                function nudge(which, direction) {
-                    const h = Object.assign({}, held)
-                    h[which] = value(which) + direction * (t.scale === "F" ? 1 : 0.5)
-                    held = h
-                    send.restart()
-                }
-
-                Timer {
-                    id: send
-                    interval: view.sendDelayMs
-                    onTriggered: {
-                        if (card.held.target !== undefined)
-                            App.hub.thermostatTarget(card.t.id, view.toCelsius(card.t, card.held.target))
-                        else
-                            App.hub.thermostatRange(card.t.id, view.toCelsius(card.t, card.value("low")),
-                                                    view.toCelsius(card.t, card.value("high")))
-                        card.held = ({})
-                    }
-                }
-
                 Layout.fillWidth: true
                 implicitHeight: body.implicitHeight + 44
                 radius: Theme.radiusLg
@@ -200,14 +221,14 @@ Flickable {
                                         enabled: card.t.online
                                         label: "−"
                                         accessibleName: "Lower"
-                                        onClicked: card.nudge(modelData[0], -1)
+                                        onClicked: view.nudge(card.t, modelData[0], -1)
                                     }
                                     Text {
                                         width: 70
                                         anchors.verticalCenter: parent.verticalCenter
                                         horizontalAlignment: Text.AlignHCenter
-                                        text: view.degrees(card.value(modelData[0]))
-                                        color: card.held[modelData[0]] !== undefined ? Theme.accent : Theme.text
+                                        text: view.degrees(view.value(card.t, modelData[0]))
+                                        color: view.setting(card.t, modelData[0]) ? Theme.accent : Theme.text
                                         font.family: Theme.fontDisplay
                                         font.pixelSize: 30
                                         font.weight: Font.DemiBold
@@ -217,11 +238,26 @@ Flickable {
                                         enabled: card.t.online
                                         label: "+"
                                         accessibleName: "Raise"
-                                        onClicked: card.nudge(modelData[0], 1)
+                                        onClicked: view.nudge(card.t, modelData[0], 1)
                                     }
                                 }
                             }
                         }
+                    }
+
+                    // Sent and waiting, or sent and never reported.
+                    Text {
+                        readonly property bool waiting: card.t.wantTarget !== undefined || card.t.wantLow !== undefined
+                        visible: card.t.mode !== "off" && !card.t.eco && (waiting || card.t.unconfirmed === true)
+                                 && !view.held[card.t.id]
+                        Layout.fillWidth: true
+                        Layout.topMargin: -10
+                        wrapMode: Text.Wrap
+                        text: waiting ? "Asked · waiting for the thermostat to confirm"
+                                      : "The thermostat didn't confirm the change. This is what it reports."
+                        color: waiting ? Theme.muted : Theme.warn
+                        font.family: Theme.fontBody
+                        font.pixelSize: Theme.sizeSmall
                     }
 
                     Column {

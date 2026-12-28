@@ -142,15 +142,52 @@ ApplicationWindow {
     property double lastActive: Date.now()
     Connections {
         target: App.activity
-        function onActive() { window.lastActive = Date.now() }
+        function onActive() {
+            window.lastActive = Date.now()
+            window.wake()
+        }
+    }
+
+    // The screen saver, once Home has sat untouched for a while (Settings → Screen → Screen saver
+    // after; 0 never): counted from the last touch or from arriving at Home, whichever is later.
+    // Any touch, click, key or scroll wakes it to Home; wake() is there for a presence sensor too.
+    readonly property int saverAfterMs: App.config
+                                        ? (App.config.revision, App.config.value("screenSaverAfterS")) * 1000 : 60000
+    property double homeSince: Date.now()
+    Connections {
+        target: rail
+        function onCurrentChanged() {
+            if (rail.current === 0)
+                window.homeSince = Date.now()
+        }
+    }
+    function sleepIfIdle() {
+        if (saverAfterMs <= 0 || saver.shown)
+            return
+        if (Date.now() - Math.max(lastActive, homeSince) < saverAfterMs)
+            return
+        const typing = window.activeFocusItem !== null && window.activeFocusItem.cursorVisible !== undefined
+        if (rail.current === 0 && !drawer.opened && App.activity.openPopups(window, null) === 0 && !typing)
+            saver.shown = true
+    }
+    function wake() {
+        if (saver.shown) {
+            saver.shown = false
+            window.homeSince = Date.now()
+        }
     }
     Timer {
         interval: 1000
         repeat: true
-        running: window.homeAfterMs > 0 && App.activity !== null
-        onTriggered: window.returnHomeIfIdle()
+        running: (window.homeAfterMs > 0 || window.saverAfterMs > 0) && App.activity !== null
+        onTriggered: {
+            window.returnHomeIfIdle()
+            window.sleepIfIdle()
+        }
     }
     function returnHomeIfIdle() {
+        if (homeAfterMs <= 0)
+            return
         const others = App.activity.openPopups(window, drawer)
         const wait = others > 0 ? 4 * homeAfterMs : homeAfterMs
         if (Date.now() - lastActive < wait)
@@ -174,6 +211,14 @@ ApplicationWindow {
         width: window.width
         height: window.height
         source: "PanelKeyboard.qml"
+    }
+    ScreenSaver {
+        id: saver
+        parent: Overlay.overlay.parent
+        z: Overlay.overlay.z + 1.5
+        width: window.width
+        height: window.height
+        onTouched: window.wake()
     }
     // A timer gone off: over everything, keyboard included, on every screen.
     TimerAlarm {

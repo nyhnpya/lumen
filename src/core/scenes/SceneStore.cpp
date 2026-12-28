@@ -199,6 +199,11 @@ void SceneStore::apply(const QString &id)
     m_applyDone = 0;
     emit progressChanged();
 
+    // The hub notes how the scene's lights are now, so turning the scene off puts them back. It
+    // takes a hold command before light commands that came with it.
+    if (canSave())
+        m_hub->holdScene(id);
+
     QStringList missing;
     for (const Light &l : s.lights) {
         const Device *d = m_manager->find(l.serial);

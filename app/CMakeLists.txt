@@ -5,7 +5,7 @@ if(NOT IOS)
     set(LUMEN_PANEL_QML qml/PanelKeyboard.qml)
 endif()
 
-set_source_files_properties(qml/Theme.qml qml/App.qml qml/Clock.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/App.qml qml/Clock.qml qml/WeatherWords.qml qml/Quotes.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(lumen
     URI LumenApp
@@ -39,8 +39,15 @@ qt_add_qml_module(lumen
         qml/WeatherCard.qml
         qml/WeatherAddPopup.qml
         qml/WeatherSky.qml
+        qml/WeatherWords.qml
+        qml/ScreenSaver.qml
+        qml/GroupCard.qml
+        qml/GroupEditor.qml
+        qml/EnergyTrend.qml
+        qml/Quotes.qml
         qml/ComputersView.qml
         qml/HubQuietBanner.qml
+        qml/LoadingBanner.qml
         qml/ModelMismatchBanner.qml
         qml/MissingComputersBanner.qml
         qml/SceneEditor.qml

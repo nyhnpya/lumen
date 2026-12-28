@@ -4,8 +4,11 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import LumenApp
 
-// Media: one remote for every TV (a Samsung, an Apple TV) and AV receiver (a Denon AVR) Lumen Hub keeps connections
-// to, with a drop-down to choose which. A TV's remote is a touch surface, as the iPhone's Apple TV remote is: swipe
+// Media: one remote for each thing to watch, and for each TV (a Samsung, an Apple TV) and AV receiver (a Denon AVR)
+// Lumen Hub keeps connections to that isn't part of one, with a drop-down to choose which. A watch is a room's TV made
+// of parts (the Apple TV picks what's on, the Samsung shows it, the Denon makes the sound): one power button turns
+// all of it on or off, the buttons go to the Apple TV and the volume to whatever makes the sound. The hub works out
+// which parts from its wiring (engineering, kept on the hub) and whether it's on from what each part reports. A TV's remote is a touch surface, as the iPhone's Apple TV remote is: swipe
 // to move (keep going to move further), tap to select; then Back, Home and Menu, playback and volume, in the same
 // place for each TV. A receiver's: power, volume, mute, its inputs and sound modes. What shows is what each last
 // reported, whoever changed it (their own remotes too); a button asks the hub, over DDS, and the answer redraws it.
@@ -16,9 +19,15 @@ Flickable {
     property bool narrow: false
     readonly property var receivers: App.hub.receivers
     readonly property var tvs: App.hub.tvs
+    readonly property var watches: App.hub.watches
+    // The devices that are parts of a watch: used through it, not on their own. A receiver stays on
+    // its own as well, for music.
+    readonly property var parts: watches.reduce((all, w) => all.concat(w.parts.map(p => p.device)), [])
 
-    // Every device, TVs first: { key, name, tv } or { key, name, receiver }.
-    readonly property var devices: tvs.map(t => ({ key: "tv:" + t.id, name: t.name, tv: t }))
+    // Watches first, then the rest: { key, name, watch }, { key, name, tv } or { key, name, receiver }.
+    readonly property var devices: watches.map(w => ({ key: "watch:" + w.id, name: w.name, watch: w }))
+                                      .concat(tvs.filter(t => !parts.includes(t.id))
+                                                 .map(t => ({ key: "tv:" + t.id, name: t.name, tv: t })))
                                       .concat(receivers.map(r => ({ key: "receiver:" + r.id, name: r.name, receiver: r })))
     readonly property int chosenIndex: Math.max(0, devices.findIndex(d => d.key === remoteSettings.device))
     readonly property var chosen: devices.length > 0 ? devices[chosenIndex] : null
@@ -98,8 +107,11 @@ Flickable {
         Rectangle {
             id: remote
 
-            readonly property var tv: view.chosen ? view.chosen.tv || null : null
-            readonly property var receiver: view.chosen ? view.chosen.receiver || null : null
+            readonly property var watch: view.chosen ? view.chosen.watch || null : null
+            // A watch's remote is its source's (the Apple TV), its buttons sent to the watch.
+            readonly property var tv: watch ? view.tvs.find(t => t.id === watch.source) || null
+                                            : view.chosen ? view.chosen.tv || null : null
+            readonly property var receiver: watch ? null : view.chosen ? view.chosen.receiver || null : null
 
             Layout.fillWidth: true
             visible: view.chosen !== null
@@ -136,7 +148,7 @@ Flickable {
                         }
                     }
                     Loader {
-                        sourceComponent: remote.tv ? tvPower : remote.receiver ? receiverPower : null
+                        sourceComponent: remote.watch ? watchPower : remote.tv ? tvPower : remote.receiver ? receiverPower : null
                     }
                 }
 
@@ -145,14 +157,25 @@ Flickable {
                     Layout.fillWidth: true
                     Layout.topMargin: -8
                     wrapMode: Text.Wrap
-                    text: remote.tv ? tvStatus(remote.tv) : remote.receiver ? receiverStatus(remote.receiver) : ""
+                    text: remote.watch ? watchStatus(remote.watch)
+                          : remote.tv ? tvStatus(remote.tv) : remote.receiver ? receiverStatus(remote.receiver) : ""
                     color: !App.hub.connected || (remote.receiver && !remote.receiver.connected) ? Theme.crit : Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeSmall
 
+                    // On, off, or which parts aren't doing theirs.
+                    function watchStatus(w) {
+                        const sound = w.parts.find(p => p.device === w.sound)
+                        return App.hub.loading ? "Loading…" : !App.hub.connected ? "Lumen can't reach Lumen Hub."
+                               : w.state === "on" ? ["On", w.volumeKnown && sound ? sound.name + " " + view.volumeText(w.volume)
+                                                                                    + (w.muted ? ", muted" : "") : ""]
+                                                       .filter(t => t).join(" · ")
+                               : w.state === "off" ? "Off"
+                               : "Partly on: " + w.parts.map(p => p.name + " " + p.state).join(", ")
+                    }
                     function tvStatus(t) {
                         const showing = t.apps.find(a => a.id === t.app)
-                        return !App.hub.connected ? "Lumen can't reach Lumen Hub."
+                        return App.hub.loading ? "Loading…" : !App.hub.connected ? "Lumen can't reach Lumen Hub."
                                : t.power === "off"
                                ? (t.canWake ? "Off" : "Off. Once the hub has seen it on, it can turn it on too.")
                                : t.power === "standby" ? "Standby"
@@ -169,9 +192,110 @@ Flickable {
                     }
                 }
 
+                // Partly on (the Denon left on by itself): everything off, from here.
+                LumenButton {
+                    visible: remote.watch !== null && remote.watch.state === "partly"
+                    Layout.topMargin: -8
+                    kind: "ghost"
+                    enabled: App.hub.connected
+                    text: "Turn all of it off"
+                    onClicked: App.hub.watchPower(remote.watch.id, false)
+                }
+
                 Loader {
                     Layout.fillWidth: true
                     sourceComponent: remote.tv ? tvRemote : remote.receiver ? receiverRemote : null
+                }
+
+                // A watch whose sound is a receiver: its volume and sound mode, here with the rest.
+                Loader {
+                    Layout.fillWidth: true
+                    active: remote.watch !== null && remote.watch.volumeKnown
+                    sourceComponent: watchSound
+                }
+            }
+        }
+    }
+
+    // A watch's power button: on when every part is doing its part. Partly on, it turns the rest on.
+    Component {
+        id: watchPower
+        RoundButton {
+            readonly property var w: remote.watch
+            size: 48
+            enabled: App.hub.connected
+            lit: w.state === "on"
+            accessibleName: w.state === "on" ? "Turn off" : "Turn on"
+            iconPath: "M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"
+            onClicked: App.hub.watchPower(w.id, w.state !== "on")
+        }
+    }
+
+    // A watch's sound, when a receiver makes it: the volume and the sound mode.
+    Component {
+        id: watchSound
+        ColumnLayout {
+            id: sound
+            readonly property var w: remote.watch
+            readonly property var r: view.receivers.find(x => x.id === w.sound) || null
+            readonly property bool live: r !== null && r.connected && r.power
+            spacing: 14
+            opacity: live ? 1 : 0.45
+
+            RowLayout {
+                spacing: 12
+                Text {
+                    text: "VOLUME"
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeEyebrow
+                    font.letterSpacing: 1.4
+                    Layout.alignment: Qt.AlignBaseline
+                }
+                Text {
+                    text: view.volumeText(slider.pressed ? Math.round(slider.value * 2) / 2 : sound.w.volume)
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: 28
+                    font.weight: Font.DemiBold
+                    font.features: { "tnum": 1 }
+                    Layout.alignment: Qt.AlignBaseline
+                }
+                Text {
+                    visible: sound.w.muted
+                    text: "Muted"
+                    color: Theme.crit
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                    font.weight: Font.DemiBold
+                    Layout.alignment: Qt.AlignBaseline
+                }
+            }
+            LumenSlider {
+                id: slider
+                Layout.fillWidth: true
+                enabled: sound.live
+                from: 0
+                to: sound.w.maxVolume
+                stepSize: 0.5
+                target: sound.w.volume
+                Accessible.name: "Volume"
+                onPreview: v => App.hub.watchVolume(sound.w.id, Math.round(v * 2) / 2)
+                onCommit: v => App.hub.watchVolume(sound.w.id, Math.round(v * 2) / 2)
+            }
+            Flow {
+                Layout.fillWidth: true
+                visible: sound.r !== null
+                spacing: 8
+                Repeater {
+                    model: App.hub.soundModes
+                    delegate: Chip {
+                        required property string modelData
+                        enabled: sound.live
+                        text: view.modeNames[modelData] || view.titleCase(modelData)
+                        selected: sound.r !== null && (sound.r.soundMode || "").startsWith(modelData)
+                        onClicked: App.hub.receiverSoundMode(sound.r.id, modelData)
+                    }
                 }
             }
         }
@@ -216,11 +340,18 @@ Flickable {
             id: tv
 
             readonly property var t: remote.tv
+            readonly property var watch: remote.watch
             readonly property bool paired: t.pairing === "paired"
             readonly property bool apple: t.kind === "appletv"
             readonly property bool live: t.connected
 
-            function key(name) { App.hub.tvKey(t.id, name) }
+            // In a watch, the hub sends each button where it belongs: volume to the sound, the rest to the source.
+            function key(name) {
+                if (watch)
+                    App.hub.watchKey(watch.id, name)
+                else
+                    App.hub.tvKey(t.id, name)
+            }
 
             spacing: 18
 
@@ -499,7 +630,7 @@ Flickable {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 22
                     RoundButton { size: 60; enabled: tv.live; accessibleName: "Volume down"; label: "−"; onClicked: tv.key("volumeDown") }
-                    RoundButton { visible: !tv.apple; size: 60; enabled: tv.live; accessibleName: "Mute"; iconPath: "M4 9v6h4l5 4V5L8 9H4zM17 9l4 6M21 9l-4 6"; onClicked: tv.key("mute") }
+                    RoundButton { visible: !tv.apple || tv.watch !== null; size: 60; enabled: tv.live; accessibleName: "Mute"; iconPath: "M4 9v6h4l5 4V5L8 9H4zM17 9l4 6M21 9l-4 6"; onClicked: tv.key("mute") }
                     RoundButton { size: 60; enabled: tv.live; accessibleName: "Volume up"; label: "+"; onClicked: tv.key("volumeUp") }
                 }
             }
