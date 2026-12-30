@@ -72,54 +72,98 @@ ApplicationWindow {
         currentIndex: rail.current
         transform: Translate { y: -window.lift }
 
-        // The order is Rail.sections'.
+        // The order is Rail.sections'. Only Home and the screen being shown are built: a screen that's
+        // out of sight would still redraw for every change the hub sends, and at startup, as the whole home
+        // arrives, that kept Lumen too busy to answer a click (2026-12-29). Each other screen is built when
+        // it's opened and let go when another is.
         DashboardView {
             narrow: window.narrow
             onOpenSection: index => rail.current = index
         }
-        HomeView {
-            narrow: window.narrow
-            selectedSerial: drawer.opened && drawer.device ? drawer.device.serial : ""
-            onOpenDevice: device => drawer.openLight(device)
-            onOpenGroup: (title, lights) => drawer.openGroup(title, lights)
-        }
-        ClimateView {
-            narrow: window.narrow
-        }
-        RemoteView {
-            narrow: window.narrow
-        }
-        EnergyView {
-            narrow: window.narrow
-        }
-        MoreView {
-            narrow: window.narrow
-            panel: window.touch
-            onOpenSection: index => rail.current = index
-        }
-        ScenesView {
-            narrow: window.narrow
-        }
-        AutomationsView {
-            narrow: window.narrow
-        }
-        SettingsView {
-            narrow: window.narrow
-        }
-        WorkbenchView {
-            id: workbench
-            narrow: window.narrow
-        }
-        AuditView {
-            narrow: window.narrow
-            onOpenInWorkbench: device => {
-                rail.current = 9
-                workbench.show(device)
+        Screen {
+            HomeView {
+                narrow: window.narrow
+                selectedSerial: drawer.opened && drawer.device ? drawer.device.serial : ""
+                onOpenDevice: device => drawer.openLight(device)
+                onOpenGroup: (title, lights) => drawer.openGroup(title, lights)
             }
         }
-        ComputersView {
-            narrow: window.narrow
+        Screen {
+            ClimateView {
+                narrow: window.narrow
+            }
         }
+        Screen {
+            RemoteView {
+                narrow: window.narrow
+            }
+        }
+        Screen {
+            EnergyView {
+                narrow: window.narrow
+            }
+        }
+        Screen {
+            MoreView {
+                narrow: window.narrow
+                panel: window.touch
+                onOpenSection: index => rail.current = index
+            }
+        }
+        Screen {
+            ScenesView {
+                narrow: window.narrow
+            }
+        }
+        Screen {
+            AutomationsView {
+                narrow: window.narrow
+            }
+        }
+        Screen {
+            SettingsView {
+                narrow: window.narrow
+            }
+        }
+        Screen {
+            WorkbenchView {
+                narrow: window.narrow
+                Component.onCompleted: {
+                    if (window.workbenchDevice)
+                        show(window.workbenchDevice)
+                    window.workbenchDevice = null   // opened from More next time, it shows no light
+                }
+            }
+        }
+        Screen {
+            AuditView {
+                narrow: window.narrow
+                onOpenInWorkbench: device => window.openWorkbench(device)
+            }
+        }
+        Screen {
+            ComputersView {
+                narrow: window.narrow
+            }
+        }
+    }
+
+    // A screen of the StackLayout, built only while it's the one shown (see above).
+    component Screen: Loader {
+        default property Component screen
+        active: StackLayout.isCurrentItem
+        sourceComponent: screen
+    }
+
+    // The Workbench opened on a light, from the drawer or the Audit: it's built as it opens, with this light.
+    property var workbenchDevice: null
+    function openWorkbench(device) {
+        if (rail.current === 9 && views.children[9].item) {
+            views.children[9].item.show(device)
+            return
+        }
+        workbenchDevice = device
+        rail.current = 9
     }
 
     BulbDrawer {
@@ -127,8 +171,7 @@ ApplicationWindow {
         narrow: window.narrow
         onOpenInWorkbench: device => {
             close()
-            rail.current = 9
-            workbench.show(device)
+            window.openWorkbench(device)
         }
     }
 

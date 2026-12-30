@@ -147,19 +147,22 @@ bool writeQos(const std::string &path, const std::vector<std::string> &peers, co
            "    <qos_profile name=\"Hub\">\n"
            "      <domain_participant_qos>\n"
            "        <discovery>\n"
-           "          <initial_peers>\n"
-           "            <peer><address>127.0.0.1</address></peer>\n";
-#if !LUMEN_IOS
-    // On the iPad only with Apple's multicast entitlement; without it the hub's address is enough (the
-    // hub answers a new peer directly).
-    out << "            <peer><address>239.255.0.1</address></peer>\n";
-#endif
-    for (const std::string &peer : peers)
-        out << "            <peer><address>" << peer << "</address></peer>\n";
-    // A Nexus Relay outside this network: reached at its public address and port over the WAN transport.
-    if (!relay.empty())
+           "          <initial_peers>\n";
+    if (!relay.empty()) {
+        // A Nexus Relay outside this network, reached at its public address and port over the WAN transport, is
+        // the only peer: away from home nothing answers on this host or the multicast group.
         out << "            <peer><transport>udpv4_wan</transport><address>" << relay << "</address><port>"
             << relayPort << "</port></peer>\n";
+    } else {
+        out << "            <peer><address>127.0.0.1</address></peer>\n";
+#if !LUMEN_IOS
+        // On the iPad only with Apple's multicast entitlement; without it the hub's address is enough (the
+        // hub answers a new peer directly).
+        out << "            <peer><address>239.255.0.1</address></peer>\n";
+#endif
+        for (const std::string &peer : peers)
+            out << "            <peer><address>" << peer << "</address></peer>\n";
+    }
     out << "          </initial_peers>\n";
     // Nexus repairs a lost endpoint announcement only on its SEDP heartbeat (3 s by default). With DDS Security
     // the first of them often arrive before the keys to read them and are dropped, so that period is most of

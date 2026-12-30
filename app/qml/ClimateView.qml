@@ -45,20 +45,26 @@ Flickable {
     Timer {
         id: send
         interval: view.sendDelayMs
-        onTriggered: {
-            const all = view.held
-            view.held = ({})
-            for (const id in all) {
-                const t = view.thermostat(id)
-                if (!t)
-                    continue
-                const h = all[id]
-                if (h.target !== undefined)
-                    App.hub.thermostatTarget(id, view.toCelsius(t, h.target))
-                else
-                    App.hub.thermostatRange(id, view.toCelsius(t, h.low !== undefined ? h.low : view.value(t, "low")),
-                                            view.toCelsius(t, h.high !== undefined ? h.high : view.value(t, "high")))
-            }
+        onTriggered: view.sendHeld()
+    }
+    // Climate is let go when another screen opens: what was pressed and not yet sent goes now.
+    Component.onDestruction: if (send.running) {
+        send.stop()
+        sendHeld()
+    }
+    function sendHeld() {
+        const all = view.held
+        view.held = ({})
+        for (const id in all) {
+            const t = view.thermostat(id)
+            if (!t)
+                continue
+            const h = all[id]
+            if (h.target !== undefined)
+                App.hub.thermostatTarget(id, view.toCelsius(t, h.target))
+            else
+                App.hub.thermostatRange(id, view.toCelsius(t, h.low !== undefined ? h.low : view.value(t, "low")),
+                                        view.toCelsius(t, h.high !== undefined ? h.high : view.value(t, "high")))
         }
     }
 
