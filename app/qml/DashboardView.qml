@@ -37,6 +37,10 @@ Flickable {
         const a = (t.apps || []).find(x => x.id === t.app)
         return a ? a.name : ""
     }
+    // Lumen Hub isn't there: every tile says so instead of what the hub last reported (DDS or nothing).
+    readonly property bool offline: App.hubOffline
+    readonly property string offlineText: "Not connected to Lumen Hub"
+
     function kwh(v) { return v >= 100 ? Math.round(v) : v >= 10 ? v.toFixed(1) : v.toFixed(2) }
 
     ColumnLayout {
@@ -158,22 +162,24 @@ Flickable {
                 title: "Lights"
                 glyph: Theme.icons.lights
                 section: 1
-                value: App.hub.loading ? "—" : App.rooms.onCount + " on"
-                detail: App.hub.loading ? "Loading…"
+                value: App.hub.loading || view.offline ? "—" : App.rooms.onCount + " on"
+                detail: view.offline ? view.offlineText
+                      : App.hub.loading ? "Loading…"
                       : App.rooms.onCount === 0 ? "All " + App.rooms.deviceCount + " off"
                       : App.rooms.litRoomCount + (App.rooms.litRoomCount === 1 ? " room lit" : " rooms lit")
-                warning: App.hub.loading ? ""
+                warning: App.hub.loading || view.offline ? ""
                        : App.hub.connected && !App.hub.lightsCurrent ? "Hub gone quiet"
                        : App.rooms.notRespondingCount > 0 ? App.rooms.notRespondingCount + " not responding" : ""
-                glow: App.rooms.litColors.length > 0 ? App.rooms.litColors[0] : "transparent"
+                glow: !view.offline && App.rooms.litColors.length > 0 ? App.rooms.litColors[0] : "transparent"
             }
             SystemTile {
                 readonly property var t: view.thermostat
                 title: "Climate"
                 glyph: Theme.icons.climate
                 section: 2
-                value: t && t.online ? view.degrees(t, t.temperature) : "—"
-                detail: App.hub.loading ? "Loading…"
+                value: !view.offline && t && t.online ? view.degrees(t, t.temperature) : "—"
+                detail: view.offline ? view.offlineText
+                      : App.hub.loading ? "Loading…"
                       : !t ? "No thermostat yet"
                       : !t.online ? t.name + " is offline"
                       : t.wantTarget !== undefined ? "Setting to " + view.degrees(t, t.wantTarget)
@@ -184,8 +190,8 @@ Flickable {
                       : t.eco ? "Eco"
                       : t.mode === "heat-cool" ? view.degrees(t, t.targetLow) + "–" + view.degrees(t, t.targetHigh)
                       : "Set to " + view.degrees(t, t.target)
-                glow: t && t.heating ? "#ff8a4c" : t && t.cooling ? "#6ab8ff" : "transparent"
-                note: view.outdoor && view.outdoor.error === "" ? Math.round(view.outdoor.temperature) + "° outside" : ""
+                glow: view.offline ? "transparent" : t && t.heating ? "#ff8a4c" : t && t.cooling ? "#6ab8ff" : "transparent"
+                note: !view.offline && view.outdoor && view.outdoor.error === "" ? Math.round(view.outdoor.temperature) + "° outside" : ""
             }
             SystemTile {
                 readonly property bool tvOn: view.tv !== null && view.tv.power === "on"
@@ -194,21 +200,23 @@ Flickable {
                 title: "Media"
                 glyph: Theme.icons.media
                 section: 3
-                value: App.hub.loading ? "—" : tvOn || appleOn || receiverOn ? "On" : "Off"
-                detail: App.hub.loading ? "Loading…"
+                value: App.hub.loading || view.offline ? "—" : tvOn || appleOn || receiverOn ? "On" : "Off"
+                detail: view.offline ? view.offlineText
+                      : App.hub.loading ? "Loading…"
                       : tvOn ? (view.appName(view.tv) || view.tv.name)
                       : appleOn ? view.appleTv.name
                       : receiverOn ? view.receiver.name + " · " + view.receiver.input
                       : view.tv || view.receiver ? "Everything's off" : "Nothing connected yet"
-                glow: tvOn || appleOn || receiverOn ? "#e76624" : "transparent"
+                glow: !view.offline && (tvOn || appleOn || receiverOn) ? "#e76624" : "transparent"
             }
             SystemTile {
                 readonly property bool has: view.energy.watts !== undefined
                 title: "Energy"
                 glyph: Theme.icons.energy
                 section: 4
-                value: has ? Math.round(view.energy.watts) + " W" : "—"
-                detail: has ? view.kwh(view.energy.todayKwh) + " kWh today"
+                value: has && !view.offline ? Math.round(view.energy.watts) + " W" : "—"
+                detail: view.offline ? view.offlineText
+                      : has ? view.kwh(view.energy.todayKwh) + " kWh today"
                       : App.hub.loading ? "Loading…" : "Waiting for the hub"
                 glow: "transparent"
             }
@@ -255,7 +263,7 @@ Flickable {
         // Light groups ("Downstairs"): one tap switches each on or off. Making and changing them is on Lights.
         ColumnLayout {
             Layout.fillWidth: true
-            visible: (App.hub.groups || []).length > 0
+            visible: !view.offline && (App.hub.groups || []).length > 0
             spacing: 12
 
             Text {
@@ -297,7 +305,7 @@ Flickable {
         // Scenes: one tap each. The full list, and making them, is in More › Scenes.
         ColumnLayout {
             Layout.fillWidth: true
-            visible: App.scenes.count > 0
+            visible: !view.offline && App.scenes.count > 0
             spacing: 12
 
             RowLayout {
@@ -405,12 +413,16 @@ Flickable {
                     font.letterSpacing: 1.4
                 }
             }
+            // Every tile's number sits at the same height, whatever lines follow it: the height that leaves
+            // room for two lines under it (Climate's "…outside", Lights' warning), so a row reads across.
             Column {
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.bottom: parent.bottom
+                anchors.top: parent.top
+                anchors.topMargin: Math.max(0, parent.height - (valueText.implicitHeight + 2 * detailText.implicitHeight + 2 * spacing))
                 spacing: 2
                 Text {
+                    id: valueText
                     text: tile.value
                     color: Theme.text
                     font.family: Theme.fontDisplay
@@ -419,6 +431,7 @@ Flickable {
                     font.features: { "tnum": 1 }
                 }
                 Text {
+                    id: detailText
                     width: parent.width
                     elide: Text.ElideRight
                     text: tile.detail

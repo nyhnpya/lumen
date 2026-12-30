@@ -210,7 +210,7 @@ Flickable {
                                                                         : "Connected. Waiting for the hub's lights…"))
                               : App.hub.status === "error" ? "Can't join the hub's domain: " + App.hub.error
                               : App.hub.viaRelay ? "Looking for the hub through the relay at " + App.hub.relay + " (domain " + App.hub.relayDomain + ")…"
-                              : "Looking for the hub on domain " + App.hub.domain + "… Lumen Home talks to the lights directly meanwhile."
+                              : "Looking for the hub on domain " + App.hub.domain + "… Lumen Home reaches the lights only through it."
                         color: App.hub.status === "connected" ? Theme.ok : App.hub.status === "error" ? Theme.crit : Theme.muted
                         font.family: Theme.fontBody
                         font.pixelSize: Theme.sizeSmall

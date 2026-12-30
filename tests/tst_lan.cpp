@@ -37,6 +37,7 @@ class TestLan : public QObject
         explicit Rig(int count)
         {
             QVERIFY(client.bind());
+            manager.setLanDirect(true);             // these tests drive the lights directly
             discovery.setBroadcastEnabled(false);   // keep tests off the real network
             for (int i = 0; i < count; ++i) {
                 auto bulb = std::make_shared<sim::FakeBulb>(Serial{ 0xd0, 0x73, 0xd5, 0, 0, quint8(i + 1) });
@@ -634,6 +635,7 @@ private slots:
         Discovery discovery(&client);
         discovery.setBroadcastEnabled(false);
         DeviceManager manager(&client, &discovery);
+        manager.setLanDirect(true);
         manager.setPollInterval(200);
         RoomListModel rooms(&manager);
         KnownDevices known(&manager, file);
@@ -678,6 +680,7 @@ private slots:
         LanClient client3;
         Discovery discovery3(&client3);
         DeviceManager manager3(&client3, &discovery3);
+        manager3.setLanDirect(true);
         KnownDevices known3(&manager3, file);
         QCOMPARE(manager3.count(), 1);
         QVERIFY(manager3.find(serialToString(rig.bulbs[1]->serial())));
@@ -930,6 +933,7 @@ private slots:
         Discovery discovery(&client);
         discovery.setBroadcastEnabled(false);
         DeviceManager manager(&client, &discovery);
+        manager.setLanDirect(true);
         sim::FakeBulb bulb(Serial{ 0xd0, 0x73, 0xd5, 0, 0, 0x42 });
         if (!bulb.bind(QHostAddress::LocalHost, kDefaultPort))
             QSKIP("Port 56700 is in use on this machine");

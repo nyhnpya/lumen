@@ -120,6 +120,7 @@ int main(int argc, char *argv[])
             discovery.addScanTarget(e);
     }
     DeviceManager manager(&client, &discovery);
+    manager.setLanDirect(true);
     discovery.start();
 
     const int waitMs = qMax(1, parser.value(wait).toInt()) * 1000;

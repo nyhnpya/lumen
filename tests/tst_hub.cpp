@@ -214,7 +214,7 @@ void TestHub::throughTheHub()
         QTRY_COMPARE_WITH_TIMEOUT(scenes.count(), 0, 10000);
     }
 
-    // The hub goes: Lumen goes back to the lights directly.
+    // The hub goes: Lumen is no longer through it (and, without --lan, reaches no light at all).
     hubProcess.terminate();
     QVERIFY(hubProcess.waitForFinished(10000));
     QTRY_VERIFY_WITH_TIMEOUT(!manager.viaHub(), 60000);

@@ -68,8 +68,7 @@ DeviceManager::DeviceManager(LanClient *client, Discovery *discovery, Config *co
     connect(m_config, &Config::changed, this, &DeviceManager::applyConfig);
     m_clock.start();
     m_pollTimer.setInterval(250);
-    connect(&m_pollTimer, &QTimer::timeout, this, &DeviceManager::pollTick);
-    m_pollTimer.start();
+    connect(&m_pollTimer, &QTimer::timeout, this, &DeviceManager::pollTick);   // polls only with setLanDirect
 
     connect(m_discovery, &Discovery::deviceSeen, this, &DeviceManager::onDeviceSeen);
     connect(m_client, &LanClient::packetReceived, this,
@@ -631,7 +630,8 @@ void DeviceManager::startWrite(Device *d, Attribute a, int durationMs, const Qos
 
     // Through Lumen Hub: it delivers the change and publishes it as pending, then settled or failed.
     // Until its target arrives, the change shows as pending here; if none does in time, let it go.
-    if (m_viaHub && (a == Attribute::Power || a == Attribute::Color) && sendToHub(d, a, durationMs)) {
+    const bool hubAttribute = (a == Attribute::Power || a == Attribute::Color);
+    if (m_viaHub && hubAttribute && sendToHub(d, a, durationMs)) {
         if (qos.reliability == Qos::Reliability::BestEffort) {
             clearDesired(d, a);
         } else {
@@ -644,6 +644,15 @@ void DeviceManager::startWrite(Device *d, Attribute a, int durationMs, const Qos
             });
         }
         emit d->changed();
+        return;
+    }
+
+    // DDS or nothing: without the hub, power and colour aren't sent to the light directly.
+    if (hubAttribute && !m_lanDirect) {
+        d->m_lastFailure = tr("Not connected to Lumen Hub");
+        clearDesired(d, a);
+        emit d->changed();
+        emit requestSettled(d, false);
         return;
     }
 
@@ -800,14 +809,31 @@ void DeviceManager::updateHubMode()
         m_hubTargets.clear();
         for (auto it = m_hub->devices().cbegin(); it != m_hub->devices().cend(); ++it)
             applyHub(it.key());
+    } else if (!m_lanDirect) {
+        // DDS or nothing: without the hub nothing is known about the lights, so none is shown as responding.
+        for (Device *d : std::as_const(m_ordered)) {
+            if (d->m_online) {
+                d->m_online = false;
+                emit d->changed();
+            }
+        }
     } else {
-        // Back to the lights directly: read every one afresh.
+        // Engineering (--lan): back to the lights directly; read every one afresh.
         m_pollTimer.start();
         m_discovery->start();
         for (Device *d : std::as_const(m_ordered))
             queryAll(d);
     }
     emit viaHubChanged();
+}
+
+void DeviceManager::setLanDirect(bool on)
+{
+    m_lanDirect = on;
+    if (m_lanDirect && !m_viaHub)
+        m_pollTimer.start();
+    else if (!m_lanDirect)
+        m_pollTimer.stop();
 }
 
 // A light as the hub reports it. The only place Device state is written from the hub.

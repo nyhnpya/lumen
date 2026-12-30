@@ -104,6 +104,7 @@ ApplicationWindow {
             }
         }
         Screen {
+            needsHub: false
             MoreView {
                 narrow: window.narrow
                 panel: window.touch
@@ -121,11 +122,13 @@ ApplicationWindow {
             }
         }
         Screen {
+            needsHub: false
             SettingsView {
                 narrow: window.narrow
             }
         }
         Screen {
+            needsHub: false
             WorkbenchView {
                 narrow: window.narrow
                 Component.onCompleted: {
@@ -136,6 +139,7 @@ ApplicationWindow {
             }
         }
         Screen {
+            needsHub: false
             AuditView {
                 narrow: window.narrow
                 onOpenInWorkbench: device => window.openWorkbench(device)
@@ -149,10 +153,51 @@ ApplicationWindow {
     }
 
     // A screen of the StackLayout, built only while it's the one shown (see above).
+    // A screen that shows the home says only that Lumen Hub isn't there while it isn't (App.hubOffline): DDS or
+    // nothing. More, Settings and the engineering screens stay usable (needsHub: false).
     component Screen: Loader {
         default property Component screen
+        property bool needsHub: true
         active: StackLayout.isCurrentItem
-        sourceComponent: screen
+        sourceComponent: needsHub && App.hubOffline ? notConnected : screen
+    }
+
+    Component {
+        id: notConnected
+        Item {
+            Column {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 2 * Theme.gutterNarrow, 420)
+                spacing: 12
+                Orb {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 44
+                    height: 44
+                    lit: false
+                }
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: "Not connected to Lumen Hub"
+                    color: Theme.text
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: 24
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: App.hub.viaRelay ? "Lumen Home reaches your home only through the hub, by the relay at " + App.hub.relay
+                                             + ". It comes back here as soon as the hub answers."
+                                           : "Lumen Home reaches your home only through the hub. It comes back here as soon as the hub answers."
+                    color: Theme.muted
+                    font.family: Theme.fontBody
+                    font.pixelSize: Theme.sizeSmall
+                    lineHeight: 1.2
+                }
+            }
+        }
     }
 
     // The Workbench opened on a light, from the drawer or the Audit: it's built as it opens, with this light.

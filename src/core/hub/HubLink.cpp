@@ -476,9 +476,12 @@ void HubLink::drain()
         searched = true;
     }
 
-    const bool present = m_bus.hubPresent();
-    const bool keepsScenes = m_bus.hubKeepsScenes();
+    // The hub is there while it's matched and vouching for its lights (their liveliness, asserted every couple
+    // of seconds). Matching alone outlasts the hub by its participant lease (minutes): Wi-Fi off, or the hub
+    // stopped, and everything would go on showing what it last reported. DDS or nothing (2026-12-29).
     const bool lightsLive = m_bus.hubLightsLive();
+    const bool present = m_bus.hubPresent() && lightsLive;
+    const bool keepsScenes = m_bus.hubKeepsScenes();
     const bool presentMoved = present != m_present;
     bool statusMoved = presentMoved || keepsScenes != m_keepsScenes || lightsLive != m_lightsLive
                              || !u.devices.empty() || !gone.isEmpty();

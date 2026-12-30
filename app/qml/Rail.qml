@@ -44,7 +44,8 @@ Rectangle {
         anchors.top: parent.top
     }
 
-    // Brand: a small lit bulb.
+    // Brand: a small bulb, lit while Lumen Hub is reached over DDS and dark glass when it isn't. Lumen
+    // reaches the lights only through the hub: DDS or nothing.
     Orb {
         visible: !rail.narrow
         anchors.horizontalCenter: parent.horizontalCenter
@@ -53,6 +54,16 @@ Rectangle {
         height: 22
         color: Theme.accent
         brightness: 0.6
+        lit: App.manager.viaHub
+        HoverHandler { id: brandHover }
+        ToolTip.visible: brandHover.hovered
+        ToolTip.delay: 400
+        ToolTip.text: App.manager.viaHub ? (App.hub.viaRelay ? "Connected to Lumen Hub through the relay at " + App.hub.relay
+                                                             : "Connected to Lumen Hub")
+                                         : App.hub.loading ? "Loading your home from Lumen Hub"
+                                         : "Not connected to Lumen Hub"
+        Accessible.role: Accessible.StaticText
+        Accessible.name: ToolTip.text
     }
 
     Grid {
@@ -104,38 +115,6 @@ Rectangle {
                     }
                 }
             }
-        }
-    }
-
-    // How Lumen reaches the lights: HUB through Lumen Hub over DDS, LAN directly. Green once
-    // anything has answered.
-    Column {
-        visible: !rail.narrow
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 20
-        Row {
-            id: link
-            spacing: 4
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 6; height: 6; radius: 3
-                color: App.rooms.deviceCount > App.rooms.offlineCount ? Theme.ok : Theme.faint
-            }
-            Text {
-                text: App.manager.viaHub ? "HUB" : App.hub.loading ? "···" : "LAN"
-                color: App.manager.viaHub ? Theme.accent : Theme.muted
-                font.family: Theme.fontMono
-                font.pixelSize: 10
-            }
-            HoverHandler { id: linkHover }
-            ToolTip.visible: linkHover.hovered
-            ToolTip.delay: 400
-            ToolTip.text: App.manager.viaHub ? (App.hub.viaRelay ? "Through Lumen Hub by the relay at " + App.hub.relay + " (domain " + App.hub.joinedDomain + ")"
-                                                                  : "Through Lumen Hub over DDS (domain " + App.hub.domain + ")")
-                                             : App.hub.loading ? "Loading your home from Lumen Hub"
-                                             : "Directly to the lights on the local network"
-            Accessible.name: ToolTip.text
         }
     }
 }

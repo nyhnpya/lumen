@@ -53,7 +53,7 @@ Flickable {
                 spacing: 4
                 Text {
                     text: (App.manager.viaHub ? "EVERY ROOM · THROUGH LUMEN HUB"
-                           : App.hub.loading ? "EVERY ROOM · LOADING" : "EVERY ROOM · ON THE LOCAL NETWORK")
+                           : App.hub.loading ? "EVERY ROOM · LOADING" : "EVERY ROOM · NOT CONNECTED TO LUMEN HUB")
                     color: Theme.muted
                     font.family: Theme.fontBody
                     font.pixelSize: Theme.sizeEyebrow

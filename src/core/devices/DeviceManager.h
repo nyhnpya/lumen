@@ -26,6 +26,7 @@ class DeviceManager : public QObject
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     // Lumen Hub is driving the lights: what's shown comes from the hub, and changes go to it.
     Q_PROPERTY(bool viaHub READ viaHub NOTIFY viaHubChanged)
+    Q_PROPERTY(bool lanDirect READ lanDirect CONSTANT)   // set once, before the UI loads
 
 public:
     // Timings and reliability come from `config`, live; without one the manager uses its own defaults.
@@ -38,12 +39,16 @@ public:
 
     Config *config() const { return m_config; }
 
-    // Lumen Hub. While it's there (and has lights), Lumen shows what the hub reports and sends it
-    // power and colour changes, instead of polling and driving the lights itself; when it goes,
-    // Lumen goes back to the lights directly. Renaming, moving rooms and the Workbench still go to
-    // the light directly; the hub picks up the result.
+    // Lumen Hub. Lumen reaches the lights through it over DDS, or not at all: it shows what the hub
+    // reports and sends it power and colour changes; while the hub isn't there, a change fails at once.
+    // Renaming, moving rooms and the Workbench still go to the light directly (the hub has no command
+    // for them yet); the hub picks up the result.
     void setHub(HubLink *hub);
     bool viaHub() const { return m_viaHub; }
+    // Engineering (--lan): while the hub isn't connected, look for the lights on the local network,
+    // poll them and drive them directly, as Lumen did before the hub. Off by default.
+    void setLanDirect(bool on);
+    bool lanDirect() const { return m_lanDirect; }
     // Shorthands for the corresponding Config values.
     void setPollInterval(int ms) { m_config->setValue(Config::PollIntervalMs, ms); }
     void setOfflineThreshold(int misses) { m_config->setValue(Config::OfflineAfterMisses, misses); }
@@ -164,6 +169,7 @@ private:
     int m_nextWriteId = 0;
     HubLink *m_hub = nullptr;
     bool m_viaHub = false;
+    bool m_lanDirect = false;
     QHash<QString, qint64> m_hubTargets;   // per hub device: requestedAt of the target last applied
 };
 

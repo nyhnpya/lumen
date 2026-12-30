@@ -76,6 +76,9 @@ int main(int argc, char *argv[])
     QCommandLineOption scan(QStringLiteral("scan"), QStringLiteral("Extra unicast target: host[:port[-port]]."),
                             QStringLiteral("target"));
     QCommandLineOption noBroadcast(QStringLiteral("no-broadcast"), QStringLiteral("Only probe --scan targets."));
+    QCommandLineOption lan(QStringLiteral("lan"), QStringLiteral("Engineering: also look for the lights on the local network and drive "
+                                                                 "them directly while Lumen Hub isn't connected (the Workbench). "
+                                                                 "Otherwise Lumen reaches the lights only through the hub over DDS."));
     QCommandLineOption section(QStringLiteral("section"), QStringLiteral("Start in section n (0 Home, 1 Lights, 2 Climate, 3 Media, 4 Energy, 5 More, 6 Scenes … 10 Audit, 11 Computers)."),
                                QStringLiteral("n"), QStringLiteral("0"));
     QCommandLineOption screenshot(QStringLiteral("screenshot"),
@@ -90,7 +93,7 @@ int main(int argc, char *argv[])
                                                                      "and the engineering tools folded away in More."));
     QCommandLineOption sandbox(QStringLiteral("sandbox"), QStringLiteral("Development: keep settings and data apart from the real ones."));
     QCommandLineOption scheduleEditor(QStringLiteral("schedule-editor"), QStringLiteral("Development: open the schedule editor with a sample."));
-    parser.addOptions({ scan, noBroadcast, section, screenshot, screenshotDelay, size, fullScreen, panel, sandbox, scheduleEditor });
+    parser.addOptions({ scan, noBroadcast, lan, section, screenshot, screenshotDelay, size, fullScreen, panel, sandbox, scheduleEditor });
     parser.process(app);
 
     lumen::lifx::LanClient client;
@@ -105,7 +108,11 @@ int main(int argc, char *argv[])
     }
 
     lumen::Config config(true);   // saved settings, editable on the Settings screen
+    // Lumen reaches the lights through Lumen Hub over DDS, or not at all. Only the engineering --lan (or --scan)
+    // also looks for them on the local network and drives them directly while the hub isn't connected.
+    const bool lanDirect = parser.isSet(lan) || parser.isSet(scan);
     lumen::DeviceManager manager(&client, &discovery, &config);
+    manager.setLanDirect(lanDirect);
     // Lumen Hub over Nexus DDS: while it's there, Lumen shows and drives the lights through it.
     lumen::HubLink hub(true, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                                  + QStringLiteral("/hub-qos.xml"));
@@ -239,6 +246,7 @@ int main(int argc, char *argv[])
         });
     }
 
-    discovery.start();
+    if (lanDirect)
+        discovery.start();
     return app.exec();
 }

@@ -22,6 +22,10 @@ QtObject {
     property var location    // HomeLocation: where home is, for sunrise and sunset schedules
     property var activity    // Activity: someone using the app (to go back to Home when no one is)
 
+    // Lumen Hub isn't there (and it isn't still loading): DDS or nothing, so the screens that show the home say
+    // so instead of what the hub last reported. Not while engineering (--lan) drives the lights directly.
+    readonly property bool hubOffline: hub && manager ? !hub.loading && !manager.viaHub && !manager.lanDirect : false
+
     // How a device is connected, from the gateway; "" when unknown.
     function network(d) { return gateway ? (gateway.revision, gateway.describe(d.address, d.serial)) : "" }
 
